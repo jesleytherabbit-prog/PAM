@@ -80,7 +80,7 @@ test('Mi PJ en el foro: la configuración del personaje con el nombre de la cuen
   const C = crearColoreadorDelForo(agente, { cuenta: () => cuenta });
   let r = await C.colorear('—Hola.');
   assert.deepEqual([r.texto, r.quien, r.tramos, r.sinConfig], ['[color=#222222]—Hola.[/color]', 'Himmel Reich Bils', 1, false]);
-  assert.deepEqual(await C.contar('—Hola.\n—Adiós.'), { dialogos: 2, nombres: 0, marcas: 0, colores: false, cambiaria: true, sinConfig: false, quien: 'Himmel Reich Bils' });
+  assert.deepEqual(await C.contar('—Hola.\n—Adiós.'), { dialogos: 2, nombres: 0, marcas: 0, aym: 0, colores: false, cambiaria: true, sinConfig: false, quien: 'Himmel Reich Bils' });
   const ya = await C.contar(r.texto);
   assert.deepEqual([ya.colores, ya.cambiaria], [true, false], 'ya coloreado: solo «Quitar colores»');
   // después de previsualizar (\r\n, colores en minúsculas) se ve igual
@@ -98,6 +98,42 @@ test('Mi PJ en el foro: la configuración del personaje con el nombre de la cuen
 
 test('Mi PJ en el foro: sin nada de PAM, cuenta los diálogos pero no colorea', async () => {
   const C = crearColoreadorDelForo({ leerDato: async () => undefined }, { cuenta: () => 'TEST' });
-  assert.deepEqual(await C.contar('—Hola.'), { dialogos: 1, nombres: 0, marcas: 0, colores: false, cambiaria: true, sinConfig: true, quien: null });
+  assert.deepEqual(await C.contar('—Hola.'), { dialogos: 1, nombres: 0, marcas: 0, aym: 0, colores: false, cambiaria: true, sinConfig: true, quien: null });
   assert.deepEqual(await C.colorear('—Hola.'), { sinConfig: true, texto: '—Hola.', tramos: 0, quien: null });
+});
+
+// 2.5.5: el AyM de las misiones (como los de «Ratas en el Laberinto», 22/12/2026: todos lo escriben entero en naranja)
+test('2.5.5: el AyM va entero de su color, sin diálogos, nombres ni marcas dentro', () => {
+  const POST = '—¿Entramos? —dijo Mortimer—. Vamos.\n\nAyM: Uso mis Informantes para "hacer deberes". Llego con @Mortimer y *miro*.\n—Uso de Vínculo: algo\n—Otra cosa\n';
+  const r = colorearConConfig(POST, CFG);
+  assert.equal(r.code, '[color=#A3000D]—¿Entramos?[/color] —dijo [color=#005C1F][b]Mortimer[/b][/color]—. [color=#A3000D]Vamos.[/color]\n\n'
+    + '[color=#FF9933]AyM: Uso mis Informantes para "hacer deberes". Llego con @Mortimer y *miro*.\n—Uso de Vínculo: algo\n—Otra cosa[/color]\n');
+  assert.deepEqual([r.count, r.names, r.marks, r.aym], [2, 1, 0, 1]);
+  // otro color, otras formas de escribirlo y con formato delante
+  const otro = { ...CFG, opts: { ...OPTS, aymColor: 'orange' } };
+  assert.equal(col('Texto.\n[b]AyM:[/b] hago cosas', otro), 'Texto.\n[color=orange][b]AyM:[/b] hago cosas[/color]');
+  assert.equal(col('  A y M - nada', otro), '  [color=orange]A y M - nada[/color]');
+  assert.equal(col('AYM. nada', otro), '[color=orange]AYM. nada[/color]');
+  // solo cuenta al principio de una línea; apagado, nada
+  assert.equal(col('Le dije: AyM: no.', otro), 'Le dije: AyM: no.');
+  assert.equal(col('AyM: x', { ...CFG, opts: { ...OPTS, aym: false } }), 'AyM: x');
+  // con su color puesto a mano no se toca (y no se busca diálogo dentro)
+  const aMano = colorearConConfig('Texto.\n[color=orange]AyM: —uno[/color]', CFG);
+  assert.deepEqual([aMano.code, aMano.aym], ['Texto.\n[color=orange]AyM: —uno[/color]', 0]);
+  // descolorear lo deja como estaba, y colorear dos veces da lo mismo que una
+  assert.equal(descolorear(r.code, CFG), POST);
+  assert.equal(colorearConConfig(descolorear(r.code, CFG), CFG).code, r.code);
+  assert.equal(quitarColores(r.code, CFG), POST);
+  // sin color de diálogo, el AyM igual se pinta
+  assert.equal(col('Nada.\nAyM: algo', { tag: '', names: [], marks: [], opts: {} }), 'Nada.\n[color=#FF9933]AyM: algo[/color]');
+});
+
+test('2.5.5: Mi PJ en el foro cuenta el AyM: el botón sale aunque los diálogos ya tengan color', async () => {
+  const g = { v: 1, general: CFG, pjs: [] };
+  const C = crearColoreadorDelForo({ leerDato: async () => g }, { cuenta: () => 'Nadie' });
+  const t = '[color=#A3000D]—Hola.[/color]\n\nAyM: saludo';
+  const c = await C.contar(t);
+  assert.deepEqual([c.aym, c.cambiaria], [1, true]);
+  assert.equal((await C.colorear(t)).texto, '[color=#A3000D]—Hola.[/color]\n\n[color=#FF9933]AyM: saludo[/color]');
+  assert.equal((await C.contar('[color=#A3000D]—Hola.[/color]\n\n[color=#FF9933]AyM: saludo[/color]')).cambiaria, false);
 });
