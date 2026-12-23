@@ -121,15 +121,61 @@ function protegerEtiquetas(text) {
   return { t, etq, volver: s => etq.length ? s.replace(/[-]/g, ch => etq[ch.charCodeAt(0) - ETQ0] ?? ch) : s };
 }
 
+// ---------- AyM ----------
+// 2.5.5: en las misiones, al final del post va el «AyM:» (lo que hace el personaje, para el master), y en el foro se
+// escribe entero de un color (casi siempre naranja). Desde la línea que empieza por «AyM» hasta el final es el AyM:
+// va todo del color elegido y dentro no se buscan diálogos, nombres ni marcas (sus rayas son listas, no diálogo).
+/** El color del AyM por defecto: el que usan casi todos en el foro. */
+export const AYM_COLOR = '#FF9933';
+// «AyM:», «AYM -», «A y M:», «AyM.», con lo que se suele poner delante (*, _, ~, viñetas)
+const AYM_LINEA = /^[\s*_~•·>]*(a\s*y\s*m)\s*[:\-–—.]/i;
+/** Lo que vale la opción: el color del AyM, o null si no se pinta. */
+export function colorAym(o) {
+  if (!o || o.aym === false) return null;
+  const c = String(o.aymColor || '').trim();
+  return /^#?[0-9a-f]{3,8}$/i.test(c) ? (c[0] === '#' ? c : '#' + c) : /^[a-z]+$/i.test(c) ? c : AYM_COLOR;
+}
 /**
- * El texto en BBCode. tg: la etiqueta del diálogo ({open, close}); o: opciones (raya, guion, comillas, fix, center);
- * rules: la lista de nombres; mrules: las marcas.
+ * Dónde empieza el AyM en un texto (con las etiquetas cambiadas por marcadores), o null. `linea`: el principio de su
+ * línea; `aym`: dónde empieza a pintarse (la línea sin sus espacios). `aMano`: en esa línea, antes de «AyM», hay un [color] puesto a mano (no se toca).
+ */
+function inicioAym(t, etq) {
+  let ini = 0;
+  for (const linea of t.split('\n')) {
+    const a = linea.replace(/[\uF000-\uF8FF]/g, ' ').match(AYM_LINEA);
+    if (a) {
+      // el color empieza al principio de la línea (sin los espacios): así un «[b]AyM:[/b]» queda dentro
+      const k = linea.match(/^\s*/)[0].length, hasta = a[0].length - a[0].replace(/^[\s*_~•·>]*/, '').length;
+      const aMano = [...linea.slice(0, hasta)].some(ch => esEtq(ch) && /^\[color=/i.test(etq[ch.charCodeAt(0) - ETQ0] || ''));
+      return { linea: ini, aym: ini + k, aMano };
+    }
+    ini += linea.length + 1;
+  }
+  return null;
+}
+
+/**
+ * El texto en BBCode. tg: la etiqueta del diálogo ({open, close}); o: opciones (raya, guion, comillas, fix, center,
+ * aym, aymColor); rules: la lista de nombres; mrules: las marcas.
  */
 export function colorize(text, tg, o, rules, mrules) {
   let n = 0; const nr = nameRegex(rules || []); const cnt = { n: 0 }; const mr = markRegex(mrules || []); const slots = [];
   const PH = 0xE000;
   const P = protegerEtiquetas(text);
   text = P.t;
+  // 2.5.5: el AyM se aparta (va entero de su color) y se colorea lo de antes
+  let aym = '', aymN = 0;
+  const cAym = colorAym(o);
+  if (cAym) {
+    text = text.replace(/\r\n?/g, '\n');
+    const p = inicioAym(text, P.etq);
+    if (p && p.aMano) { aym = text.slice(p.linea); text = text.slice(0, p.linea); } // ya tiene su color: tal cual
+    else if (p) {
+      const cuerpo = text.slice(p.aym), fin = cuerpo.match(/\s*$/)[0];
+      aym = `[color=${cAym}]` + cuerpo.slice(0, cuerpo.length - fin.length) + '[/color]' + fin;
+      text = text.slice(0, p.aym); aymN = 1;
+    }
+  }
   if (mr) text = text.replace(mr.re, (...a) => {
     const g = a.slice(1, 1 + mr.list.length); const k = g.findIndex(v => v !== undefined); const x = mr.list[k];
     const body = x.r.strip ? g[k] : x.m[0] + g[k] + x.m[1];
@@ -159,9 +205,9 @@ export function colorize(text, tg, o, rules, mrules) {
   });
   let code = lines.join('\n');
   if (slots.length) code = code.replace(/[-]/g, ch => { const sl = slots[ch.charCodeAt(0) - PH]; return sl ? wrapStyle(paintNames(sl.body, nr, { n: 0 }), sl.c, sl.f) : ch; });
-  code = P.volver(code);
+  code = P.volver(code + aym);
   if (o.center && code.trim()) code = '[center]' + code + '[/center]';
-  return { code, count: n, names: cnt.n, marks: slots.length };
+  return { code, count: n, names: cnt.n, marks: slots.length, aym: aymN };
 }
 
 /**
@@ -175,7 +221,7 @@ export function colorearConConfig(text, cfg) {
   const tg = base && { open: base.open + df.open, close: df.close + base.close, color: base.color };
   const rules = Array.isArray(cfg.names) ? cfg.names : [], mrules = Array.isArray(cfg.marks) ? cfg.marks : [];
   return tg ? colorize(text, tg, o, rules, mrules)
-    : colorize(text, { open: '', close: '' }, { raya: false, guion: false, comillas: false, fix: false, center: o.center }, rules, mrules);
+    : colorize(text, { open: '', close: '' }, { raya: false, guion: false, comillas: false, fix: false, center: o.center, aym: o.aym, aymColor: o.aymColor }, rules, mrules);
 }
 
 /**
@@ -196,6 +242,12 @@ export function descolorear(text, cfg) {
   if (base) pares.push([base.open + df.open, df.close + base.close]);
   let t = String(text);
   if (cfg.opts && cfg.opts.center && /^\[center\][\s\S]*\[\/center\]$/i.test(t.trim())) t = t.trim().slice(8, -9);
+  // 2.5.5: el color del AyM (va de su línea hasta el final, así que puede tener varias líneas)
+  const cAym = colorAym(Object.assign({}, cfg.opts));
+  if (cAym) {
+    const re = new RegExp('(^|\\n)([ \\t]*)' + reEsc(`[color=${cAym}]`) + '([\\s\\S]*)' + reEsc('[/color]') + '(\\s*)$', 'i');
+    t = t.replace(re, (m, a, b, dentro, fin) => (AYM_LINEA.test(dentro.replace(/\[\/?[a-z*][^\]\n]*\]/gi, '')) ? a + b + dentro + fin : m));
+  }
   // de dentro hacia fuera: se repite mientras quite algo (un nombre dentro de un diálogo)
   for (let vuelta = 0; vuelta < 5; vuelta++) {
     const antes = t;

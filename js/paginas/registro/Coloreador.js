@@ -4,7 +4,7 @@
 //   · guarda con el almacén (js/core/Almacen.js), con las mismas claves cd_…;
 //   · N08: recuerda la última configuración de cada personaje de Mi Ficha.
 
-import { GROUPS, FMTS, MARKERS, parseTag, fmtTags, ruleColor, colorize } from '../../bbcode/Dialogos.js?v=2.5.4';
+import { GROUPS, FMTS, MARKERS, parseTag, fmtTags, ruleColor, colorize, colorAym, AYM_COLOR } from '../../bbcode/Dialogos.js?v=2.5.5';
 
 /**
  * @param {ShadowRoot} RR donde está el Coloreador (dentro del Registro de Roles)
@@ -38,7 +38,12 @@ const document = w.document, navigator = w.navigator, FileReader = w.FileReader,
   }
 
   // ---------- Estado ----------
-  function opts(){return {raya:$('optRaya').checked,guion:$('optGuion').checked,comillas:$('optComillas').checked,fix:$('optFix').checked,center:$('optCenter').checked}}
+  function opts(){return {raya:$('optRaya').checked,guion:$('optGuion').checked,comillas:$('optComillas').checked,fix:$('optFix').checked,center:$('optCenter').checked,aym:$('optAym').checked,aymColor:$('aymColor').value.trim()}}
+  /* 2.5.5: el AyM de las misiones, entero de un color */
+  function pintarAym(){const c=colorAym({aymColor:$('aymColor').value})||AYM_COLOR;$('aymFill').style.background=c;const hx=toHex(c);if(/^#[0-9a-f]{6}$/i.test(hx))$('aymPicker').value=hx;
+    RR.querySelector('#coloreador .aym').classList.toggle('off',!$('optAym').checked)}
+  function ponerOpts(o){$('optRaya').checked=o.raya!==false;$('optGuion').checked=o.guion!==false;$('optComillas').checked=o.comillas!==false;$('optFix').checked=!!o.fix;$('optCenter').checked=!!o.center;
+    $('optAym').checked=o.aym!==false;$('aymColor').value=o.aymColor||AYM_COLOR}
   function toHex(c){const d=document.createElement('canvas').getContext('2d');d.fillStyle='#000';d.fillStyle=c;return d.fillStyle}
   function update(){
     const base=parseTag(tag.value), df=fmtTags(dlgF);
@@ -49,7 +54,8 @@ const document = w.document, navigator = w.navigator, FileReader = w.FileReader,
     guardarDelPj(rules,mrules); /* N08 */
     try{document.dispatchEvent(new w.CustomEvent('pam:coloreador'))}catch(e){} /* 2.1.0: js/pam/main.js lo pasa a Mi PJ */
     store.set('cd_src',src.value); store.set('cd_tag',tag.value); store.set('cd_opts',opts());
-    const r=tg?colorize(src.value,tg,opts(),rules,mrules):colorize(src.value,{open:'',close:''},{raya:false,guion:false,comillas:false,fix:false,center:$('optCenter').checked},rules,mrules);
+    pintarAym();
+    const r=tg?colorize(src.value,tg,opts(),rules,mrules):colorize(src.value,{open:'',close:''},{raya:false,guion:false,comillas:false,fix:false,center:$('optCenter').checked,aym:$('optAym').checked,aymColor:$('aymColor').value},rules,mrules);
     $('mcount').textContent=r.marks+(r.marks===1?' marca':' marcas');
     $('ncount').textContent=r.names+(r.names===1?' coincidencia':' coincidencias');
     if(!tg){out.value=r.code;preview.innerHTML=render(r.code);$('count').textContent='sin color';return}
@@ -155,12 +161,14 @@ const document = w.document, navigator = w.navigator, FileReader = w.FileReader,
   const savedNames=store.get('cd_names',null);
   if(Array.isArray(savedNames)&&savedNames.length) savedNames.forEach(r=>addRule(r.name||'',r.g,r.c,r.f||{})); else addRule('Miss Alpha',2);
   [src,tag].forEach(el=>el.addEventListener('input',update));
-  ['optRaya','optGuion','optComillas','optFix','optCenter'].forEach(id=>$(id).addEventListener('change',update));
+  ['optRaya','optGuion','optComillas','optFix','optCenter','optAym'].forEach(id=>$(id).addEventListener('change',update));
+  $('aymColor').addEventListener('input',update);
+  $('aymPicker').addEventListener('input',()=>{$('aymColor').value=$('aymPicker').value.toUpperCase();update()});
 
   // restaurar
   const s=store.get('cd_src',null); if(s!=null&&s.trim()) src.value=s;
   const t=store.get('cd_tag',null); if(t) tag.value=t;
-  const o=store.get('cd_opts',null); if(o){$('optRaya').checked=o.raya!==false;$('optGuion').checked=o.guion!==false;$('optComillas').checked=o.comillas!==false;$('optFix').checked=!!o.fix;$('optCenter').checked=!!o.center}
+  const o=store.get('cd_opts',null); if(o) ponerOpts(o);
   setBg(store.get('cd_bg','img'));
   // ---------- N08 (8b): lo de cada personaje ----------
   /* Por personaje de Mi Ficha se guarda (cd_pj.<id>) la lista de nombres, las marcas, el formato del diálogo, el código
@@ -177,7 +185,7 @@ const document = w.document, navigator = w.navigator, FileReader = w.FileReader,
     if(Array.isArray(c.marks)) c.marks.forEach(r=>addMark(r.m,r.g,r.c,r.f||{},r.strip)); else addMark();
     if(Array.isArray(c.names)&&c.names.length) c.names.forEach(r=>addRule(r.name||'',r.g,r.c,r.f||{})); else addRule('Miss Alpha',2);
     if(typeof c.tag==='string') tag.value=c.tag;
-    const o=c.opts; if(o){$('optRaya').checked=o.raya!==false;$('optGuion').checked=o.guion!==false;$('optComillas').checked=o.comillas!==false;$('optFix').checked=!!o.fix;$('optCenter').checked=!!o.center}
+    const o=c.opts; if(o) ponerOpts(o);
     Object.keys(dlgF).forEach(k=>delete dlgF[k]); Object.assign(dlgF,c.dlgf||{});
     FMTS.forEach(([k])=>{const b=$('dlgFmt').querySelector('.tg.'+k); if(b) b.setAttribute('aria-pressed',!!dlgF[k])});
   }

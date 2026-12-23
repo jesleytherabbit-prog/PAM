@@ -48,10 +48,12 @@ const $ = (w, sel) => raiz(w).querySelector(sel);
 // 2.1.0: el Coloreador ya no pinta la puntuación que sigue al cierre de un inciso («—repitió—. Eran…»); para comparar
 // con el antiguo se saca esa puntuación del color en los dos (las mejoras tienen su prueba en tests/unit/dialogos.test.mjs).
 const sinPuntoDelInciso = t => t.replace(/\[color=([^\]]+)\]([.,;:]+\s*)/g, '$2[color=$1]').replace(/(<span style="color:[^"]+">)([.,;:]+\s*)/g, '$2$1');
+// 2.5.5: la sección «AyM de las misiones» del Coloreador es nueva (su prueba, en tests/unit/dialogos.test.mjs): fuera.
+const esAym = e => !!e.closest('.w-add') || !!(e.closest('section.panel') && e.closest('section.panel').querySelector('#cd-optAym'));
 const vista = w => {
-  const sinForm = e => { const c = e.cloneNode(true); c.querySelectorAll('.w-add').forEach(f => f.remove()); return c.outerHTML; };
+  const sinForm = e => { const c = e.cloneNode(true); c.querySelectorAll('.w-add').forEach(f => f.remove()); c.querySelectorAll('#cd-optAym').forEach(x => { const sec = x.closest('section.panel'); if (sec.previousSibling && sec.previousSibling.nodeType === 3) sec.previousSibling.remove(); sec.remove(); }); return c.outerHTML; };
   return sinPuntoDelInciso([...raiz(w).children].filter(e => e.tagName !== 'STYLE').map(sinForm).join('')
-    + '\n' + [...raiz(w).querySelectorAll('input,textarea,select')].filter(e => !e.closest('.w-add')).map(e => (e.type === 'checkbox' ? e.checked : e.value)).join('|'));
+    + '\n' + [...raiz(w).querySelectorAll('input,textarea,select')].filter(e => !esAym(e)).map(e => (e.type === 'checkbox' ? e.checked : e.value)).join('|'));
 };
 const estilos = w => [...raiz(w).querySelectorAll('style')].map(s => s.textContent).join('');
 const TABS = ['inicio', 'personajes', 'turnos', 'oficiales', 'ganancias', 'boveda', 'canjes', 'copia', 'coloreador'];
@@ -125,7 +127,10 @@ test('8b: el Coloreador colorea igual', async () => {
     }
     assert.ok($(a.w, '#cd-out').value.includes('[color=#A3000D]'));
     igual(vista(a.w), vista(b.w), 'coloreador');
-    for (const k of ['cd_src', 'cd_tag', 'cd_opts', 'cd_names', 'cd_marks', 'cd_dlgf']) assert.equal(a.w.localStorage.getItem(k), b.w.localStorage.getItem(k), k);
+    for (const k of ['cd_src', 'cd_tag', 'cd_names', 'cd_marks', 'cd_dlgf']) assert.equal(a.w.localStorage.getItem(k), b.w.localStorage.getItem(k), k);
+    // 2.5.5: las opciones llevan además las del AyM (encendido y su color)
+    const { aym, aymColor, ...opts } = JSON.parse(a.w.localStorage.getItem('cd_opts'));
+    assert.deepEqual([opts, aym, aymColor], [JSON.parse(b.w.localStorage.getItem('cd_opts')), true, '#FF9933']);
   } finally { cerrar(a, b); }
 });
 
