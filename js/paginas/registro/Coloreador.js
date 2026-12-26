@@ -4,7 +4,7 @@
 //   · guarda con el almacén (js/core/Almacen.js), con las mismas claves cd_…;
 //   · N08: recuerda la última configuración de cada personaje de Mi Ficha.
 
-import { GROUPS, FMTS, MARKERS, parseTag, fmtTags, ruleColor, colorize, colorAym, AYM_COLOR } from '../../bbcode/Dialogos.js?v=2.5.5';
+import { GROUPS, FMTS, MARKERS, parseTag, fmtTags, ruleColor, colorize, colorAym, AYM_COLOR } from '../../bbcode/Dialogos.js?v=2.5.6';
 
 /**
  * @param {ShadowRoot} RR donde está el Coloreador (dentro del Registro de Roles)

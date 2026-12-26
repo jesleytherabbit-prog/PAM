@@ -3,18 +3,20 @@
 // cuenta → perfil (enlaces a ficha y bóveda), roles y sueldo → ficha (con el lector nuevo) → bóveda → stats de combate
 // → oficiales en curso (salen de los temas de tus roles). El mismo orden que Mi PJ.
 // Cada paso que falla se apunta en `errores` y los demás siguen.
-import { leerPerfil, rutaTema, RUTA_PERFIL } from '../lectores/LectorPerfil.js?v=2.5.5';
-import { leerFichaDelForo } from './FichaDelForo.js?v=2.5.5';
-import { leerBovedaDelForo } from './BovedaDelForo.js?v=2.5.5';
-import { combate, puntos } from '../reglas/Combate.js?v=2.5.5';
-import { crearActividad } from './ActividadDelForo.js?v=2.5.5';
-import { crearVeteraniaDelForo } from './VeteraniaDelForo.js?v=2.5.5';
+import { leerPerfil, rutaTema, RUTA_PERFIL } from '../lectores/LectorPerfil.js?v=2.5.6';
+import { leerFichaDelForo } from './FichaDelForo.js?v=2.5.6';
+import { leerBovedaDelForo } from './BovedaDelForo.js?v=2.5.6';
+import { combate, puntos } from '../reglas/Combate.js?v=2.5.6';
+import { crearActividad } from './ActividadDelForo.js?v=2.5.6';
+import { crearVeteraniaDelForo } from './VeteraniaDelForo.js?v=2.5.6';
 
 /**
  * @param {import('./agente/ClienteAgente.js').ClienteAgente} agente
- * @param {{ sistema: any, compendio: any, lector: any, foros: Record<string, any>, memoria?: import('./ActividadDelForo.js').Memoria, cierres?: string[][] }} dep
+ * @param {{ sistema: any, compendio: any, lector: any, foros: Record<string, any>, memoria?: import('./ActividadDelForo.js').Memoria, cierres?: string[][],
+ *   alVeterania?: ((v: any) => void) | null }} dep  2.5.6 · `alVeterania`: la veteranía (más de cien páginas la primera
+ *   vez) no se espera; lo demás se entrega ya y ella llega después por aquí. Sin él, se espera como antes.
  */
-export async function leerMiPj(agente, { sistema, compendio, lector, foros, memoria, cierres = [] }) {
+export async function leerMiPj(agente, { sistema, compendio, lector, foros, memoria, cierres = [], alVeterania = null }) {
   const errores = [];
   const hola = await agente.hola();
   const base = { leido: new Date().toISOString(), agente: hola.agente, foro: hola.foro, cuenta: hola.cuenta, errores };
@@ -37,10 +39,6 @@ export async function leerMiPj(agente, { sistema, compendio, lector, foros, memo
   const rutaF = rutaTema(perfil.ficha, hola.foro), rutaB = rutaTema(perfil.boveda, hola.foro);
   if (!rutaF) errores.push(cfg.campoFicha ? 'Tu perfil no tiene el enlace a la ficha.' : 'En este foro no sé dónde está el enlace a la ficha.');
 
-  // 2.4.0 · la veteranía, a la vez que la ficha y la bóveda (la primera vez cuenta el registro entero)
-  const vet = cfg.veterania && memoria ? crearVeteraniaDelForo(agente, { cfg: cfg.veterania, memoria }) : null;
-  const leyendoVet = vet ? vet.leer({ pj: hola.cuenta.nombre, rutaFicha: rutaF }).catch(e => { console.warn('[Mi PJ] veteranía', e); return null; }) : Promise.resolve(null);
-
   let ficha = null, stats = null;
   if (rutaF) {
     try {
@@ -54,10 +52,13 @@ export async function leerMiPj(agente, { sistema, compendio, lector, foros, memo
 
   // null = no se pudo leer (el panel conserva los de la vez anterior, como Mi PJ)
   const oficiales = act && rolesYFilas ? await act.leerMisOficiales(rolesYFilas.filas).catch(e => { console.warn('[Mi PJ] oficiales', e); return null; }) : null;
-  const veterania = await leyendoVet;
-  // ¿está la última veteranía aprobada en la bóveda? (algún movimiento tuyo enlaza la aprobación)
-  if (veterania && veterania.ultima && boveda && Array.isArray(boveda.propios)) {
-    veterania.ultima.enBoveda = boveda.propios.some(m => new RegExp('(^|\\D)' + veterania.ultima.post + '(\\D|$)').test(m.enl || ''));
+  // 2.4.0 · la veteranía, al final: con la bóveda ya leída sabe si la última aprobación está sumada
+  let veterania = null;
+  if (cfg.veterania && memoria) {
+    const leyendoVet = crearVeteraniaDelForo(agente, { cfg: cfg.veterania, memoria }).leer({ pj: hola.cuenta.nombre, rutaFicha: rutaF, boveda })
+      .catch(e => { console.warn('[Mi PJ] veteranía', e); return null; });
+    if (alVeterania) leyendoVet.then(v => { if (v) alVeterania(v); });
+    else veterania = await leyendoVet;
   }
   return { ...base, estado: 'ok', perfil, ficha, stats, boveda, roles: rolesYFilas ? rolesYFilas.roles : null, sueldo, oficiales, veterania };
 }

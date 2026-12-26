@@ -6,11 +6,15 @@
 //     puede abrir, el registro anterior (veterania.anterior).
 // El registro se cuenta entero una vez y queda en la memoria del panel («mipj.vet.<tema>»); después solo se leen las
 // páginas nuevas (lo ya contado se salta por el número de mensaje). El anterior está cerrado: se lee una sola vez.
-import { leerPaginaTema } from '../lectores/LectorTema.js?v=2.5.5';
-import { contarVeteranias, cobrosDe, fechaDMA, resumenVeterania, cuentasVacias } from '../reglas/Veterania.js?v=2.5.5';
+// 2.5.6 · Son más de cien páginas: el avance se guarda cada cuatro, así que si se cambia de página del foro o una
+// lectura falla, la vez siguiente sigue desde ahí (antes volvía a empezar, y podía no terminar nunca).
+import { leerPaginaTema } from '../lectores/LectorTema.js?v=2.5.6';
+import { contarVeteranias, cobrosDe, fechaDMA, resumenVeterania, cuentasVacias } from '../reglas/Veterania.js?v=2.5.6';
 
 const POR_PAGINA = 15;
 const DIA = 864e5;
+/** Los registros que se están contando ahora (por memoria): dos «Actualizar» seguidos comparten la misma lectura. */
+const contando = new WeakMap();
 
 /** Los mensajes de una página, con el texto sin las citas (quien cita una aprobación no es otra aprobación). */
 function mensajes(doc) {
@@ -47,8 +51,16 @@ export function activacionDelPerfil(doc) {
 export function crearVeteraniaDelForo(agente, { cfg, memoria, ahora = () => Date.now() }) {
   const tema = r => Number(String(r || '').match(/\/t(\d+)/)?.[1]) || null;
 
+  /** Una página; si falla, se intenta una vez más. */
+  const leerPagina = ruta => agente.leer(ruta).catch(() => agente.leer(ruta));
+
   /** Cuenta un registro: desde la última página contada hasta la última que hay. */
-  async function contarRegistro(ruta, cerrado) {
+  function contarRegistro(ruta, cerrado) {
+    const mios = contando.get(memoria) || new Map(); contando.set(memoria, mios);
+    if (!mios.has(ruta)) mios.set(ruta, contar(ruta, cerrado).finally(() => mios.delete(ruta)));
+    return mios.get(ruta);
+  }
+  async function contar(ruta, cerrado) {
     const t = tema(ruta);
     const clave = 'mipj.vet.' + t;
     const guardado = memoria.gv(clave, null);
@@ -67,8 +79,10 @@ export function crearVeteraniaDelForo(agente, { cfg, memoria, ahora = () => Date
     for (let off = desde; off <= max; off += POR_PAGINA) rutas.push(off);
     // de cuatro en cuatro (la primera vez son unas cincuenta páginas), y en orden al contarlas
     for (let i = 0; i < rutas.length; i += 4) {
-      const docs = await Promise.all(rutas.slice(i, i + 4).map(off => (off === 0 ? Promise.resolve(d1) : agente.leer('/t' + t + 'p' + off + '-'))));
+      const tanda = rutas.slice(i, i + 4);
+      const docs = await Promise.all(tanda.map(off => (off === 0 ? Promise.resolve(d1) : leerPagina('/t' + t + 'p' + off + '-'))));
       for (const doc of docs) c = contarVeteranias(c, (doc === d1 ? p1 : mensajes(doc)).posts);
+      if (i + 4 < rutas.length) memoria.sv(clave, { cuentas: c, hasta: tanda[tanda.length - 1], completo: false, cuando: ahora() });
     }
     const r = { cuentas: c, hasta: max, completo: !!cerrado, cuando: ahora() };
     memoria.sv(clave, r);
@@ -81,12 +95,12 @@ export function crearVeteraniaDelForo(agente, { cfg, memoria, ahora = () => Date
   async function leer({ pj, rutaFicha, boveda = null, hoy = new Date(ahora()) }) {
     if (!cfg || !cfg.registro) return null;
     const errores = [];
-    const [act, actual, anterior] = await Promise.all([
-      rutaFicha ? agente.leer(rutaFicha).then(activacionDelPerfil, e => { errores.push('Ficha: ' + (e?.message || e)); return null; }) : null,
-      contarRegistro(cfg.registro, false).catch(e => { errores.push('Registro de Veteranía: ' + (e?.message || e)); return null; }),
-      cfg.anterior ? contarRegistro(cfg.anterior, true).catch(() => null) : null
-    ]);
+    // un registro después del otro, para no cargar al foro con ocho páginas a la vez
+    const act = rutaFicha ? await agente.leer(rutaFicha).then(activacionDelPerfil, e => { errores.push('Ficha: ' + (e?.message || e)); return null; }) : null;
+    const actual = await contarRegistro(cfg.registro, false).catch(() => null);
     if (!actual || actual.sinAcceso) return null; // sin el registro no hay nada que contar (mejor nada que números a medias)
+    let anterior = null;
+    if (cfg.anterior) { try { anterior = await contarRegistro(cfg.anterior, true); } catch { return null; } } // a medio contar: se sigue la próxima vez
     const cobros = [...cobrosDe(anterior && anterior.cuentas, pj), ...cobrosDe(actual.cuentas, pj)];
     const cobradas = cobros.reduce((s, x) => s + (x.cantidad || 1), 0);
     const activacion = act ? fechaDMA(act.fecha) : null;
