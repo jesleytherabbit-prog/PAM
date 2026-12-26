@@ -67,3 +67,19 @@ test('Mi PJ: lo demás se entrega sin esperar a la veteranía, que llega despué
   soltar(); for (let i = 0; i < 100 && !vet; i++) await espera(20);
   assert.equal(vet.cobradas, N);
 });
+
+/* ---------------- 2.5.7 · «sigo viendo 16 grageas» ---------------- */
+// El código de verdad del mensaje del 24/12 de la bóveda de Hana: debajo del formulario, un spoiler cerrado explica la
+// cuenta («Actuales: 16 + 60 = 76») y se leía el 16 como saldo final.
+test('bóveda: una cuenta escrita entera («16 + 60 = 76») vale por su resultado', async () => {
+  const { leerPaginaTema } = await import('../../js/lectores/LectorTema.js');
+  const { leerSaldos } = await import('../../js/lectores/LectorBoveda.js');
+  const fila = (a, b) => `<div class="bvu-row"><span>${a}</span><span>${b}</span></div><br>`;
+  const html = `<div class="bvu"><div class="bvu-in">${fila('Grageas iniciales', 16)}${fila('Retratos septiembre 2025', '+30')}${fila('Retratos septiembre 2026', '+30')}${fila('Se añaden/quitan', '+60')}${fila('Grageas actuales', 76)}${fila('Grageas totales', '29.155')}</div></div>
+    <dl class="codebox spoiler"><dt class="spoiler_title">¿Por qué me agrego estas 60 grageas?:</dt><dd><div class="spoiler_content" hidden="until-found"><strong>Total:</strong> 30 + 30 = 60 grageas.<br>Actuales: 16 + 60 = 76 | Totales: 29.095 + 60 = 29.155</div></dd></dl>
+    <div class="bvu"><div class="bvu-in">${fila('Puntos legendarios iniciales', 2)}${fila('Se añaden/quitan', -2)}${fila('Puntos legendarios actuales', 0)}${fila('Puntos legendarios totales', 15)}</div></div>`;
+  const doc = new JSDOM(`<div class="post" id="p9"><p class="author">por <strong>Hana Park</strong> x</p><div class="content">${html}</div></div>`).window.document;
+  assert.deepEqual(leerSaldos(leerPaginaTema(doc).posts[0].texto), { gr: { ini: 16, fin: 76, tot: 29155, delta: 60 }, pl: { ini: 2, fin: 0, tot: 15, delta: -2 } });
+  assert.equal(leerSaldos('Grageas actuales: 1.200 - 200 = 1.000').gr.fin, 1000);
+  assert.equal(leerSaldos('Grageas actuales: 100\n+50 grageas por un rol\nGrageas restantes: 150').gr.fin, 150, 'sin «=» nada cambia');
+});

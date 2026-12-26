@@ -7,10 +7,10 @@
 //   grimorio.personajes  { activa, lista: [{ id, ficha }] }       las fichas (Mi Ficha)
 //   revisorEmpleos.ficha  ficha suelta (antes de que hubiera varios personajes)
 //   registro-roles-v1     { personajes: [{ id, pamId, nombre, roles, ganancias, wish, boveda, … }], … }
-import { Personaje } from '../modelos/Personaje.js?v=2.5.6';
-import { Ficha } from '../modelos/Ficha.js?v=2.5.6';
-import { Boveda } from '../modelos/Boveda.js?v=2.5.6';
-import { normNombre } from '../core/texto.js?v=2.5.6';
+import { Personaje } from '../modelos/Personaje.js?v=2.5.7';
+import { Ficha } from '../modelos/Ficha.js?v=2.5.7';
+import { Boveda } from '../modelos/Boveda.js?v=2.5.7';
+import { normNombre } from '../core/texto.js?v=2.5.7';
 
 export const CLAVES_LEGADO = { personajes: 'grimorio.personajes', fichaSuelta: 'revisorEmpleos.ficha', registro: 'registro-roles-v1' };
 

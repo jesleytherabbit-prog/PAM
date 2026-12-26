@@ -1,8 +1,8 @@
 // @ts-check
 // Leer la bóveda de un personaje desde el foro (a través del agente): la primera página (cabecera) y las
 // dos últimas (los movimientos recientes), como hacía Mi PJ.
-import { leerPaginaTema, unirMensajes } from '../lectores/LectorTema.js?v=2.5.6';
-import { analizarBoveda } from '../lectores/LectorBoveda.js?v=2.5.6';
+import { leerPaginaTema, unirMensajes } from '../lectores/LectorTema.js?v=2.5.7';
+import { analizarBoveda } from '../lectores/LectorBoveda.js?v=2.5.7';
 
 /** Última página de un tema a partir de los enlaces de paginación («/t123p45-…»). @param {string[]} paginas */
 export function ultimaPagina(paginas) {

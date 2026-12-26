@@ -3,8 +3,8 @@
 // `leerSaldos` es la de Mi PJ tal cual (entiende formularios «{…»», tablas «GRAGEAS Iniciales…» y el estilo
 // «Grageas actuales: X / +N por… / Grageas restantes: Y / Grageas totales: Z»). `analizarBoveda` es su
 // `leerBoveda`, pero sobre los mensajes ya leídos (LectorTema), así se puede probar sin el foro.
-import { norm } from '../core/texto.js?v=2.5.6';
-import { mismoAutor } from './LectorTema.js?v=2.5.6';
+import { norm } from '../core/texto.js?v=2.5.7';
+import { mismoAutor } from './LectorTema.js?v=2.5.7';
 
 /**
  * Saldos de un mensaje, por sección (gr = grageas, pl = puntos legendarios):
@@ -12,7 +12,9 @@ import { mismoAutor } from './LectorTema.js?v=2.5.6';
  * @param {string} texto
  */
 export function leerSaldos(texto) {
-  const T = String(texto || '').replace(/ /g, ' ');
+  const T = String(texto || '').replace(/ /g, ' ')
+    // 2.5.7 · una cuenta escrita entera vale por su resultado: «Actuales: 16 + 60 = 76» es 76, no 16
+    .replace(/\d[\d.,]*(?:\s*[+\-−]\s*\d[\d.,]*)+\s*=\s*(\d[\d.,]*)/g, '$1');
   const num2 = t => { const m = String(t).replace(/\s/g, '').match(/[+\-−]?\d[\d.,]*/); if (!m) return null; const v = parseInt(m[0].replace('−', '-').replace(/[.,](?=\d{3}(\D|$))/g, '').replace(/[.,]\d{1,2}$/, ''), 10); return isNaN(v) ? null : v; };
   const re = /(puntos\s+legendarios|\bPL\b|grageas)?[\s{]*\b(iniciales|actuales|restantes|totales)(?![a-záéíóúñ])\s*(?:de\s+la\s+b[oó]veda)?\s*[»:]?\s*(?:de\s+)?([+\-−]?\s*\d[\d.,]*)/gi;
   const sec = { gr: { campos: [] }, pl: { campos: [] } };
