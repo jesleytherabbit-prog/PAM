@@ -6,11 +6,11 @@
 //     Compendio por id;
 //   · los trasfondos con el lector nuevo, teniendo en cuenta los encabezados (F02);
 //   · lo que parece un trasfondo pero no se entiende se guarda para revisar, no se pierde (regla 3).
-import { norm, num } from '../core/texto.js?v=2.7.0';
-import { Ficha, ParteFicha, EntradaDesconocida } from '../modelos/Ficha.js?v=2.7.0';
-import { Arcano } from '../modelos/Arcano.js?v=2.7.0';
-import { LectorTrasfondo } from './LectorTrasfondo.js?v=2.7.0';
-import { alModeloOficial, cajasDe } from './Tablilla.js?v=2.7.0';
+import { norm, num } from '../core/texto.js?v=2.7.1';
+import { Ficha, ParteFicha, EntradaDesconocida } from '../modelos/Ficha.js?v=2.7.1';
+import { Arcano } from '../modelos/Arcano.js?v=2.7.1';
+import { LectorTrasfondo } from './LectorTrasfondo.js?v=2.7.1';
+import { alModeloOficial, cajasDe } from './Tablilla.js?v=2.7.1';
 
 /** Texto de un mensaje sin HTML ni BBCode, una línea por línea de la ficha (como cleanForo). */
 export function limpiarForo(raw) {
@@ -45,7 +45,7 @@ const SECT = {
   'HECHIZOS': 'm:hechizo', 'POCIONES': 'm:pocion', 'RITUALES': 'm:ritual', 'OBJETOS/ARMAS': 'm:objeto', 'OBJETOS / ARMAS': 'm:objeto', 'OBJETOS Y ARMAS': 'm:objeto', 'OBJETOS': 'm:objeto', 'ARMAS': 'm:objeto', 'QUIDDITCH': 'm:quidditch',
   'DOMESTICOS': 't:dom', 'DOMESTICAS': 't:dom', 'BASICOS': 't:bas', 'BASICAS': 't:bas', 'INTERMEDIOS': 't:int', 'INTERMEDIAS': 't:int', 'AVANZADOS': 't:ava', 'AVANZADAS': 't:ava', 'LEGENDARIOS': 't:leg', 'LEGENDARIAS': 't:leg', 'ESPECIALES': 't:', 'UNICOS': 't:', 'UNICAS': 't:',
   'IDIOMAS': 'o:idiomas', 'TRASFONDOS': 'o:bg', 'BIBLIOTECA': 'o:bg', 'INFORMANTES': 'o:bg', 'INFLUENCIA': 'o:bg', 'SEGUIDORES': 'o:bg', 'VENTAJAS': 'o:adv', 'ESPECIALIZACIONES': 'o:esp', 'ESPECIALIZACION': 'o:esp',
-  'TALENTOS': 'o:tal', 'TITULOS ACADEMICOS': 'o:tit', 'TITULOS': 'o:tit', 'RAZA': 'o:raza', 'MAGIA': 'x', 'OTROS': 'x', 'DATOS': 'x', 'DESC.': 'x', 'DESCRIPCION': 'x', 'CARACT.': 'x', 'CARACTERISTICAS': 'x'
+  'TALENTOS': 'o:tal', 'TITULOS ACADEMICOS': 'o:tit', 'TITULOS': 'o:tit', 'RAZA': 'o:raza', 'PROEZAS': 'o:pro', 'MAGIA': 'x', 'OTROS': 'x', 'DATOS': 'x', 'DESC.': 'x', 'DESCRIPCION': 'x', 'CARACT.': 'x', 'CARACTERISTICAS': 'x'
 };
 const ROMANO = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
 const NIVELES_HAB = { desentrenado: 0, novato: 1, competente: 2, experto: 3, maestro: 4, legendario: 5 };
@@ -71,6 +71,11 @@ export function seccion(ln) {
 /** 2.6.0 · Otras viñetas («★ Vigor», «⛧ Accio», «† Raza», «► Carisma») valen como «✦». */
 const conVineta = l => l.replace(/^(?:(?![▋■▌█●•→✦✧○▪◆❖♦])[\p{So}\p{Sm}†‡※§\u2E00-\u2E5F]\uFE0F?\s*)+(?=[\p{L}¿¡"«(])/u, '✦ ');
 const NIVEL_ROM = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 };
+
+/** 2.7.1 · El pie del modelo extendido: se colaba en el último apartado de cada mensaje. */
+const PIE = /^ficha dise[ñn]ada (?:exclusivamente )?para avada kedavra\W*$/i;
+/** «{Atributos»», «Habilidades»: un título solo en su renglón (sin «:») también cierra el apartado anterior. */
+const tituloSuelto = l => l.length < 40 && !l.includes(':') && /^(?:_attrs|_skills|_x)$/.test(LBL[norm(l).replace(/^[^a-z]+|[^a-z]+$/g, '').replace(/\s+/g, ' ')] ?? '');
 
 const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -106,7 +111,7 @@ export class LectorFicha {
     const lines = [], postDe = [];
     partes.forEach((p, i) => {
       if (i) { lines.push(''); postDe.push(p.post); }
-      for (const l of limpiarForo(alModeloOficial(p.bbcode, modelo)).split('\n').map(conVineta)) { lines.push(l); postDe.push(p.post); }
+      for (const l of limpiarForo(alModeloOficial(p.bbcode, modelo)).split('\n').map(conVineta).map(l => (PIE.test(l) ? '' : l))) { lines.push(l); postDe.push(p.post); }
     });
     const T = lines.join('\n');
     const origen = i => ({ tema, post: postDe[i] ?? null });
@@ -125,7 +130,7 @@ export class LectorFicha {
     const flush = () => { if (cur && !(cur in got)) { const v = buf.join('\n').replace(/\n{3,}/g, '\n\n').trim(); if (v) got[cur] = v; } cur = null; buf = []; };
     const labelRe = /^(?:[▋■▌█●•→✦✧\-]\s*)?([A-Za-zÁÉÍÓÚÜáéíóúüÑñ\/ ]{2,40}?)\s*:\s*(.*)$/;
     for (const ln of lines) {
-      if (seccion(ln)) { flush(); continue; }
+      if (seccion(ln) || tituloSuelto(ln)) { flush(); continue; }
       const m = ln.match(labelRe), key = m && LBL[norm(m[1]).replace(/\s+/g, ' ').trim()];
       if (key) { flush(); cur = key; buf = [m[2]]; continue; }
       if (cur) buf.push(ln);
@@ -173,7 +178,7 @@ export class LectorFicha {
 
     // 4. secciones (magia y otros)
     let mode = null, mType = null, mTier = 'bas', oSec = null;
-    const tal = [], tit = [], idi = [], raza = [];
+    const tal = [], tit = [], idi = [], raza = [], pro = [];
     lines.forEach((ln, i) => {
       // cada mensaje del foro empieza su propia sección (la magia de una parte no sigue en la siguiente)
       if (i && postDe[i] !== postDe[i - 1]) { mode = null; oSec = null; }
@@ -192,6 +197,7 @@ export class LectorFicha {
         if (oSec === 'raza') raza.push(ln);
         if (oSec === 'idiomas') idi.push(ln);
         if (oSec === 'tal') tal.push(ln);
+        if (oSec === 'pro') pro.push(ln);
         if (oSec === 'tit' && !/^(\S )+\S$/.test(ln)) tit.push(ln);
       }
     });
@@ -226,7 +232,7 @@ export class LectorFicha {
 
       const empiezaConTipo = new RegExp(`^(?:\\(?(?:VI|V|IV|I{1,3}|[1-6])\\)?\\s*[—–\\-:.]?\\s+)?(?:trasfondos?\\s*(?:generales?|espec[ií]ficos?)?\\s*[:—–\\-]?\\s*)?(${TIPOS_BG.join('|')})\\b`, 'i').test(l);
       if (!empiezaConTipo && this.#ventajaOEsp(f, l)) continue;
-      const bg = this.trasfondos.leer(l, { tipo: ctx.tipo, categoria: ctx.categoria, origen: origen(i) });
+      const bg = this.trasfondos.leer(l, { tipo: ctx.tipo, categoria: ctx.categoria, personaje: leg.nombre, origen: origen(i) });
       if (bg) {
         // Solo se descarta si es la MISMA línea repetida, o el mismo trasfondo al mismo nivel sin descripción
         // propia. Dos líneas distintas nunca se funden en una (con la ficha real de Irvin se perdía una).
@@ -245,7 +251,7 @@ export class LectorFicha {
       const l = l0.replace(/^[✦✧•●○◆❖♦▪■\-–→*]\s*/, '');
       // «Talentos Generales», «Mágicos:»: encabezados de grupo, no talentos
       const g = norm(l.replace(/:\s*$/, '')).replace(/^talentos?\s+/, '');
-      if (grupos.includes(g)) continue;
+      if (grupos.includes(g) || /^talentos?\s+(?:de\s+)?[\p{L} ]{3,25}:?$/iu.test(l)) continue; // «Talentos de Arcanos:»
       let m = l.match(/^(Lazo|Uni[oó]n|V[ií]nculo)\s*(?:con)?\s*:?\s*(.+)$/i);
       if (m) {
         const [pj, ...rest] = m[2].split(/\s+[—–-]\s+/); const tipo = S.datos.vinculos.find(v => norm(v) === norm(m[1])) || 'Vínculo';
@@ -254,11 +260,15 @@ export class LectorFicha {
       m = l.match(/^((?:Objeto|Hechizo|Poci[oó]n|Ritual)\s+Inventad[oa])\s*(?::|—|–)?\s*(.+)$/i);
       if (m) { f.talentos.push({ nombre: m[1], nota: m[2].trim() }); continue; }
       const pi = l.search(/\s*[(:]|\s+[—–]\s+/);
-      const n = (pi > 0 ? l.slice(0, pi) : l).trim(); let nota = pi > 0 ? l.slice(pi).replace(/^[\s:]+/, '').trim() : '';
+      let n = (pi > 0 ? l.slice(0, pi) : l).trim(), nota = pi > 0 ? l.slice(pi).replace(/^[\s:]+/, '').trim() : '';
+      // 2.7.1 · «Primeros auxilios. Tienes la habilidad…»: sin dos puntos, el nombre llega hasta el primer punto
+      const pto = l.match(/^([^.:(]{3,60})\.\s+(\S.*)$/);
+      if (pto && n.length > pto[1].length) { n = pto[1].trim(); nota = pto[2].trim(); }
       nota = nota.replace(/^[—–]\s*/, '').replace(/^\((.*)\)$/, '$1'); if (/^requiere/i.test(nota)) nota = '';
       if (n && n.length <= 60) f.talentos.push({ nombre: n, nota });
     }
     f.titulos = tit.length ? tit.join('\n').split('\n') : [];
+    if (pro.length) f.otros = 'PROEZAS\n' + pro.join('\n'); // antes caían dentro de los Títulos Académicos
 
     // raza con canje
     const RAZAS_C = [['semigigant', 'Semigigante'], ['semiduend', 'Semiduende'], ['semiveel', 'Semiveela'], ['metamorfomag', 'Metamorfomago']];
@@ -315,8 +325,8 @@ export class LectorFicha {
   #ventajaOEsp(f, l) {
     let m = l.match(/^(Fama|Orden de Merl[ií]n|Patr[oó]n|Recursos)\s+(IV|I{1,3}|[1-4])\b/i);
     if (m) { const k = Object.keys(f.ventajas).find(a => norm(a) === norm(m[1])); if (k) f.ventajas[k] = Math.max(f.ventajas[k], ROMANO[m[2].toUpperCase()] || num(m[2])); return true; }
-    m = l.match(/^Orden de Merl[ií]n.*?(Primera|Segunda|Tercera)\s+clase/i);
-    if (m) { f.ventajas['Orden de Merlín'] = Math.max(f.ventajas['Orden de Merlín'], { primera: 3, segunda: 2, tercera: 1 }[norm(m[1])]); return true; }
+    m = l.match(/^Orden de Merl[ií]n[^.]*?(Primera|Segunda|Tercera|[123]\s*\.?[ªa°])\s+clase/i);
+    if (m) { f.ventajas['Orden de Merlín'] = Math.max(f.ventajas['Orden de Merlín'], { primera: 3, segunda: 2, tercera: 1, 1: 3, 2: 2, 3: 1 }[norm(m[1]).replace(/^(\d).*/, '$1')]); return true; }
     m = l.match(/^(Combatiente|Encantador|Hechicero|Jugador de Quidditch|Magizo[oó]logo|Mago Oscuro|Medimago)\s+(I{1,3}|[1-3])\b/i);
     if (m) { const r = Object.keys(f.especializaciones).find(x => norm(x) === norm(m[1])); if (r) { f.especializaciones[r] = Math.max(f.especializaciones[r], ROMANO[m[2].toUpperCase()] || num(m[2])); return true; } }
     return false;
