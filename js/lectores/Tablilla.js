@@ -7,6 +7,7 @@
 //   · entrada: en una lista (hechizos, idiomas, trasfondos…), una caja con el nombre, etiquetas opcionales y la descripción;
 //   · título: una caja que solo dice «Historia», «Atributos»… (con o sin adorno: «琴 Atributos»).
 // Solo se reescribe el trozo reconocido; lo demás queda tal cual, y una ficha con el modelo oficial no cambia.
+// 2.7.0 · `cajasDe` devuelve además dónde está cada caja en el código, para que js/bbcode/EditorCajas.js pueda cambiarla.
 // Lógica pura, sin DOM (el lector también corre fuera del navegador).
 
 const VACIOS = new Set(['br', 'hr', 'img', 'input', 'link', 'meta', 'source', 'wbr', 'area', 'col', 'embed', 'param', 'track']);
@@ -18,47 +19,59 @@ const RE_NIVEL = /^(Desentrenad|Novat|Competente|Expert|Maestr|Legendari)[oa]?\b
 const NIVEL_IDIOMA = /^(?:nivel\s+)?(Nativ[oa]|Baj[oa]|Medi[oa]|Alt[oa]|Básico|Intermedio|Avanzado)\.?$/i;
 /** Apartado sin nada todavía («Nada por ahora.», «Pendiente.»): no es contenido. */
 const NADA = /^(?:nada(?: por ahora| todav[ií]a| a[uú]n)?|pendiente|por completar|vac[ií]o|pr[oó]ximamente|ning[uú]n[oa]?)\s*[.…]*$/i;
+/** Lo que se calcula solo (Combate y puntos). */
+const STATS = /^(?:iniciativa|(?:ataque|lucha) (?:f[ií]sic[oa]|m[aá]gic[oa])|defensa|pas|umbral de heridas|heridas|puntos de (?:pociones|rituales))$/i;
 const FIRMA = /^(?:tablilla|ficha|c[oó]digo|dise[ñn]o|plantilla|code|template)\s+(?:por|by)\s*:?\s*\S.{0,40}$/i;
 
 /**
  * El HTML como árbol, con la posición de cada elemento en el texto original.
- * @typedef {{ tag: string, clase: string, a: number, b: number, hijos: (Nodo | { texto: string })[] }} Nodo
+ * (`a`-`b`: el elemento entero; `ia`-`ib`: lo de dentro)
+ * @typedef {{ texto: string, a: number, b: number }} Texto
+ * @typedef {{ tag: string, clase: string, a: number, b: number, ia: number, ib: number, padre: Nodo|null, hijos: (Nodo | Texto)[] }} Nodo
  * @param {string} raw @returns {Nodo}
  */
 function arbol(raw) {
-  /** @type {Nodo} */ const raiz = { tag: '#', clase: '', a: 0, b: raw.length, hijos: [] };
+  /** @type {Nodo} */ const raiz = { tag: '#', clase: '', a: 0, b: raw.length, ia: 0, ib: raw.length, padre: null, hijos: [] };
   const pila = [raiz];
   const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
   let m, fin = 0;
-  const texto = hasta => { if (hasta > fin) pila[pila.length - 1].hijos.push({ texto: raw.slice(fin, hasta) }); };
+  const texto = hasta => { if (hasta > fin) pila[pila.length - 1].hijos.push({ texto: raw.slice(fin, hasta), a: fin, b: hasta }); };
   while ((m = re.exec(raw))) {
     texto(m.index); fin = re.lastIndex;
     if (!m[2]) continue;
     const tag = m[2].toLowerCase();
     if (m[1]) {
       let i = pila.length - 1; while (i > 0 && pila[i].tag !== tag) i--;
-      if (i > 0) { while (pila.length > i) { const n = /** @type {Nodo} */ (pila.pop()); n.b = pila.length === i ? fin : m.index; } }
+      if (i > 0) { while (pila.length > i) { const n = /** @type {Nodo} */ (pila.pop()); n.b = pila.length === i ? fin : m.index; n.ib = m.index; } }
       continue;
     }
     if (SALTAR.has(tag)) { const c = raw.toLowerCase().indexOf('</' + tag, fin); if (c >= 0) { fin = re.lastIndex = raw.indexOf('>', c) + 1; } continue; }
-    /** @type {Nodo} */ const n = { tag, clase: (m[3].match(/\bclass\s*=\s*["']([^"']*)/i) || ['', ''])[1], a: m.index, b: fin, hijos: [] };
+    /** @type {Nodo} */ const n = { tag, clase: (m[3].match(/\bclass\s*=\s*["']([^"']*)/i) || ['', ''])[1], a: m.index, b: fin, ia: fin, ib: fin, padre: pila[pila.length - 1], hijos: [] };
     pila[pila.length - 1].hijos.push(n);
     if (!VACIOS.has(tag) && !/\/\s*$/.test(m[3])) pila.push(n);
   }
   texto(raw.length);
-  while (pila.length > 1) /** @type {Nodo} */ (pila.pop()).b = raw.length;
+  while (pila.length > 1) { const n = /** @type {Nodo} */ (pila.pop()); n.b = n.ib = raw.length; }
   return raiz;
 }
+
+/**
+ * Una caja reconocida. `tipo`: 'attr' | 'hab' | 'arte' | 'campo' | 'stat' | 'entrada' | 'titulo' | 'vacio'; `clave`: el Atributo, la
+ * Habilidad, el campo («d.edad»)…; `P`: sus trozos con texto; `sec` y `nivel`: la lista en la que está («m:hechizo», «bas»).
+ * @typedef {{ tipo: string, clave: string, nodo: Nodo, P: { t: string, el: boolean, a: number, b: number, ia: number, ib: number }[], sec: string|null, nivel: string }} Caja
+ */
+/** El mensaje en el modelo oficial, para leerlo. */
+export const alModeloOficial = (raw, m) => cajasDe(raw, m).texto;
 
 /**
  * @param {string} raw el código o el HTML de un mensaje de la ficha
  * @param {{ limpiar: (s: string) => string, norm: (s: string) => string, seccion: (l: string) => string[]|null,
  *   etiquetas: Record<string, string>, atributos: string[], habilidades: string[] }} m lo que sabe LectorFicha
- * @returns {string}
+ * @returns {{ texto: string, cajas: Caja[] }}
  */
-export function alModeloOficial(raw, { limpiar, norm, seccion, etiquetas, atributos, habilidades }) {
+export function cajasDe(raw, { limpiar, norm, seccion, etiquetas, atributos, habilidades }) {
   raw = String(raw ?? '');
-  if (!/<(?:div|table|ul|dl|section|details)\b/i.test(raw)) return raw;
+  if (!/<(?:div|table|ul|dl|section|details)\b/i.test(raw)) return { texto: raw, cajas: [] };
   const plano = s => limpiar(s).replace(/\s*\n\s*/g, ' ').trim();
   const clave = s => norm(s).replace(/\s+/g, ' ').trim();
   const attr = new Map(atributos.map(a => [clave(a), a])), hab = new Map(habilidades.map(h => [clave(h), h]));
@@ -74,26 +87,30 @@ export function alModeloOficial(raw, { limpiar, norm, seccion, etiquetas, atribu
 
   /** @type {{ a: number, b: number, por: string }[]} */ const cambios = [];
   const poner = (n, por) => { cambios.push({ a: n.a, b: n.b, por: '\n' + por + '\n' }); };
+  /** @type {Caja[]} */ const cajas = [];
+  const anotar = (tipo, clave_, nodo, P) => cajas.push({ tipo, clave: clave_, nodo, sec, nivel, P: P.map(x => ({ t: x.t, el: x.el, a: x.h.a, b: x.h.b, ia: x.h.ia ?? x.h.a, ib: x.h.ib ?? x.h.b })) });
+  let nivel = '', enComb = false;
   let sec = /** @type {string|null} */ (null), enDesc = false, enHab = false;
-  const enSeccion = t => { const s = seccion(t); if (s) for (const c of s) if (/^[mo]:/.test(c)) { sec = c; enDesc = enHab = false; } return !!s; };
+  const enSeccion = t => { const s = seccion(t); if (s) for (const c of s) if (/^[mo]:/.test(c)) { sec = c; enDesc = enHab = enComb = false; nivel = c === 'm:hechizo' ? 'dom' : c[0] === 'm' ? 'bas' : ''; } else if (c.startsWith('t:') && sec && sec[0] === 'm') nivel = c.slice(2); return !!s; };
 
   /** «Vigor» + «+1», «Pelea» + «Novato (+1)», «Edad» + «11 años»: la línea del modelo, o null. */
-  function fila(P) {
+  function fila(P, n = null) {
     // «T» + «8» + «Carisma»: la marca de Talentoso no cuenta; «4» + «Vigor»: el número antes
     if (P.length === 3 && P.some(x => x.t === 'T') && P.some(x => attr.has(clave(x.t)))) P = P.filter(x => x.t !== 'T');
-    if (P.length === 2 && P[1].el && attr.has(clave(P[1].t)) && /^\+?\s*\d{1,2}$/.test(P[0].t)) P = [P[1], P[0]];
+    if (P.length === 2 && P[1].el && (attr.has(clave(P[1].t)) || /^extra\.pd/.test(etiquetas[clave(P[1].t)] ?? '')) && /^\+?\s*\d{1,2}$/.test(P[0].t)) P = [P[1], P[0]];
     const k = P[0].t, resto = P.slice(1).map(x => x.t).filter(Boolean);
     if (!P[0].el || k.length > 45 || /[:▋→]/.test(k) || !resto.length || resto.length > 3 || conCajas(P)) return null; // (un panel entero que empieza por «Descripción Física» no es una fila)
     const c = clave(k), v = resto.join(' ');
-    if (attr.has(c) && /^(?:\+?\s*\d{1,2}|[-–—])$/.test(v)) return `→ ${attr.get(c)}: ${/\d/.test(v) ? '+' + (v.match(/\d+/) || [0])[0] : '0'}`;
+    if (attr.has(c) && /^(?:\+?\s*\d{1,2}|[-–—])$/.test(v)) { if (n) anotar('attr', attr.get(c), n, P); return `→ ${attr.get(c)}: ${/\d/.test(v) ? '+' + (v.match(/\d+/) || [0])[0] : '0'}`; }
     const arte = /^(?:arte|artesan[ií]a)\b/i.test(k);
     if (hab.has(c) || arte) {
       const nv = resto.map(r => r.match(RE_NIVEL)).find(Boolean);
       const i = nv ? NIVEL.findIndex(x => clave(x).startsWith(clave(nv[1]))) : /^[0-5]$/.test(v) ? +v : -1;
+      if (i >= 0 && n) anotar(hab.has(c) ? 'hab' : 'arte', hab.has(c) ? hab.get(c) : k.replace(/^.*?\(\s*|\s*\)\s*$/g, ''), n, P);
       if (i >= 0) return `→ ${hab.get(c) ?? k}: ${NIVEL[i]}`;
     }
     const campo = etiquetas[c];
-    if (campo && !campo.startsWith('_')) return `▋ ${k}: ${v}`;
+    if (campo && !campo.startsWith('_')) { if (n) anotar('campo', campo, n, P); return `▋ ${k}: ${v}`; }
     return null;
   }
 
@@ -118,11 +135,20 @@ export function alModeloOficial(raw, { limpiar, norm, seccion, etiquetas, atribu
     return !n.hijos.slice(i, j).some(x => !('texto' in x) && x.tag === 'br');
   }
 
+  /** Si la entrada va al lado de su icono («<div><span class=icono></span><div>Accio…</div></div>»), la caja es la de los dos. */
+  function conIcono(n) {
+    const p = n.padre;
+    if (!p || p.tag === '#' || !['div', 'li', 'p'].includes(p.tag)) return n;
+    const otros = p.hijos.filter(x => x !== n && !('texto' in x && !x.texto.trim()));
+    return otros.length && otros.every(x => !('texto' in x) && !textoDe(x)) ? p : n;
+  }
+
   /** Una entrada de lista: «✦ Accio: Encantamiento convocador. Atrae…», «✦ Inglés — Alto. Aprendió…». */
   function entrada(n, P) {
     if (!sec || !unaSola(n, P)) return null;
     const conPuntos = /:$/.test(P[0].t), k = nombreDe(P[0]).replace(/\s*:$/, '').trim();
     if (!k || k.length > 90 || /^[✦✧•●○◆❖♦▪■▋→*]|^[-–—]\s/.test(k) || /^varita$|^[IVX]+$|·/i.test(k) || seccion(k) || etiquetas[clave(k)]) return null;
+    anotar('entrada', k, conIcono(n), P);
     if (conPuntos && !sec.startsWith('m:')) return null; // «<b>Inglés (alto):</b> lo aprendió…» ya se lee bien
     const resto = P.slice(1).map(x => x.t);
     if (sec === 'o:idiomas' && NIVEL_IDIOMA.test(resto[0])) return `✦ ${k} — ${resto[0].replace(/\.$/, '')}. ${resto.slice(1).join(' ')}`.trim();
@@ -152,15 +178,22 @@ export function alModeloOficial(raw, { limpiar, norm, seccion, etiquetas, atribu
         const conRecuento = P.length === 2 && !(enHab && hab.has(clave(P[0].t))) && seccion(P[0].t) && /^\(?\d+(?:\s+\p{L}+)?\)?$/u.test(P[1].t);
         const limpio = conRecuento ? P[0].t : P.map(x => x.t).join(' ');
         if (P.length && limpio.length <= 60 && !P.some(x => /[▋→:]/.test(x.t))) {
-          if (enSeccion(limpio)) { if (limpio !== t) poner(h, limpio); continue; }
+          if (enSeccion(limpio)) { anotar('titulo', limpio, h, P); if (limpio !== t) poner(h, limpio); continue; }
           const campo = etiquetas[clave(limpio)];
           // (en los Talentos, «Combate» es un grupo de talentos, no el apartado de Combate)
-          if (campo && !(sec === 'o:tal' && campo === '_x') && P.length === 1 && (campo.startsWith('_') || campo.startsWith('desc.')) && esTitulo(n, h)) { sec = null; enDesc = campo.startsWith('desc.'); enHab = campo === '_skills'; poner(h, `▋ ${limpio}:`); continue; }
+          if (campo && !(sec === 'o:tal' && campo === '_x') && P.length === 1 && (campo.startsWith('_') || campo.startsWith('desc.')) && esTitulo(n, h)) { sec = null; enDesc = campo.startsWith('desc.'); enHab = campo === '_skills'; enComb = campo === '_x'; poner(h, `▋ ${limpio}:`); continue; }
         }
-        if (sec && NADA.test(t) || FIRMA.test(t)) { poner(h, ''); continue; }
+        if (sec && NADA.test(t) || FIRMA.test(t)) { if (NADA.test(t)) anotar('vacio', '', h, P); poner(h, ''); continue; }
         if (P.length > 1) {
-          const l = fila(P) ?? entrada(h, P) ?? suelta(h, P);
+          // en Combate y en «Acceso rápido», «Iniciativa 4» es el total, no la Habilidad
+          if (enComb && !sec && P[0].el && STATS.test(P[0].t) && /\d$/.test(P[P.length - 1].t) && !conCajas(P)) { anotar('stat', clave(P[0].t), h, P); continue; }
+          // «12» «Defensa» «5 + Destreza [3]…»: con el número delante
+          if (!sec && P.length < 4 && P[1]?.el && /^\d{1,2}$/.test(P[0].t) && STATS.test(P[1].t) && (P[2] ? /\d/.test(P[2].t) : !/^iniciativa$/i.test(P[1].t)) && !conCajas(P)) { anotar('stat', clave(P[1].t), h, P); continue; }
+          const l = fila(P, h) ?? entrada(h, P) ?? suelta(h, P);
           if (l) { poner(h, l); continue; }
+        } else if (sec === 'o:idiomas' && P.length === 1 && P[0].el && t.length < 45) { // «Latín Bajo», sin descripción
+          const m = t.match(/^([\p{L}' ]+?)\s+(Nativo|Bajo|Medio|Alto|Básico|Intermedio|Avanzado)$/iu);
+          if (m) { anotar('entrada', t, h, P); poner(h, `✦ ${m[1]} — ${m[2]}.`); continue; }
         }
       }
       mirar(h);
@@ -177,5 +210,5 @@ export function alModeloOficial(raw, { limpiar, norm, seccion, etiquetas, atribu
 
   let out = '', fin = 0;
   for (const c of cambios) { if (c.a < fin) continue; out += raw.slice(fin, c.a) + c.por; fin = c.b; }
-  return out + raw.slice(fin);
+  return { texto: out + raw.slice(fin), cajas };
 }

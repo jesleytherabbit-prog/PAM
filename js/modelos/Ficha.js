@@ -1,7 +1,7 @@
 // @ts-check
-import { Trasfondo } from './Trasfondo.js?v=2.6.0';
-import { Arcano } from './Arcano.js?v=2.6.0';
-import { huella } from '../core/huella.js?v=2.6.0';
+import { Trasfondo } from './Trasfondo.js?v=2.7.0';
+import { Arcano } from './Arcano.js?v=2.7.0';
+import { huella } from '../core/huella.js?v=2.7.0';
 
 /**
  * Una parte de la ficha: un mensaje del foro.

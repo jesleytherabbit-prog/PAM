@@ -6,11 +6,11 @@
 //     Compendio por id;
 //   · los trasfondos con el lector nuevo, teniendo en cuenta los encabezados (F02);
 //   · lo que parece un trasfondo pero no se entiende se guarda para revisar, no se pierde (regla 3).
-import { norm, num } from '../core/texto.js?v=2.6.0';
-import { Ficha, ParteFicha, EntradaDesconocida } from '../modelos/Ficha.js?v=2.6.0';
-import { Arcano } from '../modelos/Arcano.js?v=2.6.0';
-import { LectorTrasfondo } from './LectorTrasfondo.js?v=2.6.0';
-import { alModeloOficial } from './Tablilla.js?v=2.6.0';
+import { norm, num } from '../core/texto.js?v=2.7.0';
+import { Ficha, ParteFicha, EntradaDesconocida } from '../modelos/Ficha.js?v=2.7.0';
+import { Arcano } from '../modelos/Arcano.js?v=2.7.0';
+import { LectorTrasfondo } from './LectorTrasfondo.js?v=2.7.0';
+import { alModeloOficial, cajasDe } from './Tablilla.js?v=2.7.0';
 
 /** Texto de un mensaje sin HTML ni BBCode, una línea por línea de la ficha (como cleanForo). */
 export function limpiarForo(raw) {
@@ -28,7 +28,7 @@ export function limpiarForo(raw) {
   return t.split('\n').map(l => l.replace(/[ \t ]+/g, ' ').trim()).map(l => /^aqu[ií][.…!]*$/i.test(l) ? '' : l).join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
-export const LBL = {
+const LBL = {
   'nombre y apellido': 'nombre', 'nombre': 'nombre', 'avatar/pb': 'd.avatar', 'avatar / pb': 'd.avatar', 'avatar': 'd.avatar', 'pb': 'd.avatar', 'multicuenta': 'd.multicuenta', 'multicuentas': 'd.multicuenta',
   'lugar de nacimiento': 'd.nacimiento', 'lugar de residencia': 'd.residencia', 'residencia': 'd.residencia', 'clase social': 'd.clase',
   'fecha de nacimiento': 'd.fechaNac', 'edad': 'd.edad', 'etapa': 'd.etapa', 'orientacion sexual': 'd.orientacion', 'orientacion': 'd.orientacion',
@@ -85,7 +85,13 @@ export class LectorFicha {
     this.sistema = sistema;
     this.compendio = compendio;
     this.trasfondos = new LectorTrasfondo(sistema);
+    this.#modelo = { limpiar: limpiarForo, norm, seccion, etiquetas: LBL, atributos: sistema.atributos,
+      habilidades: sistema.listaHabilidades.filter(h => !h.multiple).flatMap(h => [h.nombre, h.enFicha]).filter(Boolean) };
   }
+  #modelo;
+
+  /** 2.7.0 · Las cajas de una tablilla y dónde están en su código (js/bbcode/EditorCajas.js las cambia). @param {string} bbcode */
+  cajas(bbcode) { return cajasDe(bbcode, this.#modelo).cajas; }
 
   /**
    * @param {string | ParteEntrada[]} entrada un código, o las partes de la ficha en orden
@@ -95,9 +101,7 @@ export class LectorFicha {
   leer(entrada, { tema = null } = {}) {
     const partes = typeof entrada === 'string' ? [{ post: null, bbcode: entrada }] : entrada;
     const S = this.sistema;
-    // 2.6.0: una tablilla propia se pasa antes al modelo oficial (js/lectores/Tablilla.js)
-    const modelo = { limpiar: limpiarForo, norm, seccion, etiquetas: LBL, atributos: S.atributos,
-      habilidades: S.listaHabilidades.filter(h => !h.multiple).flatMap(h => [h.nombre, h.enFicha]).filter(Boolean) };
+    const modelo = this.#modelo; // 2.6.0: una tablilla propia se pasa antes al modelo oficial (js/lectores/Tablilla.js)
     // Líneas de todas las partes, cada una con el mensaje del que sale
     const lines = [], postDe = [];
     partes.forEach((p, i) => {

@@ -62,10 +62,59 @@ test('partes: una ficha en varios mensajes sin las marcas del modelo, y el aviso
   assert.deepEqual([r.partes.map(p => p.id), r.historial.map(p => p.id)], [[1, 2], [3]]);
 });
 
-test('editar una tablilla: lo que no se puede cambiar solo queda «a mano», sin tocar el código', () => {
-  const p = [{ post: 1, bbcode: '<div class="z"><div class="h">Atributos</div>\n<div class="f"><span>Vigor</span><span>1</span></div>\n</div>' }];
-  const a = L.leer(p).ficha, d = L.leer(p).ficha; d.atributos.Vigor = 2;
+/** Aplica un cambio y devuelve el código nuevo; nada puede quedar «a mano» salvo que se diga. */
+const editar = (bbcode, cambia, aMano = []) => {
+  const p = [{ post: 1, bbcode }], a = L.leer(p).ficha, d = L.leer(p).ficha; cambia(d);
   const r = new EditorFicha(S, C, L).aplicar(a, d);
-  assert.equal(r.partes[0].despues, p[0].bbcode);
-  assert.ok(r.manual.some(x => /Vigor/.test(x)));
+  assert.deepEqual(r.manual.filter(x => !x.startsWith('Combate: no encontré el bloque')), aMano); // (los ejemplos no llevan Combate)
+  return r.partes[0].despues;
+};
+const arcano = (s, t, n, d = 'Abre puertas.') => ({ ...leer(`[b]${s}[/b]\n${t}\n✦ ${n}: ${d}`).arcanos[0], descripcion: d });
+
+test('2.7.0 · valores en cajas: solo cambia el texto (y el dibujo del nivel)', () => {
+  const c = editar(`<div class="z"><div class="h">Datos</div><div class="r"><span class="k">Edad</span><span class="v">18</span></div><div class="h">Atributos</div><div class="a"><span>Vigor</span><span>+1</span></div><div class="g"><b>4</b><span>Poder</span></div><div class="h">Habilidades</div><div class="s l1"><span>Pelea</span><span class="p"></span><span>Novato <i>(+1)</i></span></div><div class="s l2"><span>Vuelo</span><span class="p"></span><span>Competente <i>(+2)</i></span></div></div>`,
+    d => { d.datos.edad = '19'; d.atributos.Vigor = 2; d.atributos.Poder = 5; d.habilidades.Pelea = 3; });
+  assert.equal(c, `<div class="z"><div class="h">Datos</div><div class="r"><span class="k">Edad</span><span class="v">19</span></div><div class="h">Atributos</div><div class="a"><span>Vigor</span><span>+2</span></div><div class="g"><b>5</b><span>Poder</span></div><div class="h">Habilidades</div><div class="s l3"><span>Pelea</span><span class="p"></span><span>Experto <i>(+4)</i></span></div><div class="s l2"><span>Vuelo</span><span class="p"></span><span>Competente <i>(+2)</i></span></div></div>`);
+});
+
+test('2.7.0 · filas con el nivel en número: la palabra se pone como en las demás, y un Arte nuevo copia la fila', () => {
+  const c = editar('<div class="z"><div class="h">Habilidades</div><div class="f"><span>Pelea</span><b>0</b></div><div class="f"><span>Arte (Baile)</span><i>Competente</i><b>2</b></div></div>',
+    d => { d.habilidades.Pelea = 1; d.artes.push({ nombre: 'Costura', nivel: 1 }); });
+  assert.ok(c.includes('<div class="f"><span>Pelea</span><i>Novato</i><b>1</b></div>'), c);
+  assert.ok(c.includes('<div class="f"><span>Arte (Costura)</span><i>Novato</i><b>1</b></div>') && c.includes('<span>Arte (Baile)</span><i>Competente</i><b>2</b>'), c);
+});
+
+test('2.7.0 · añadir y quitar arcanos: copia la caja con su icono y no deja restos', () => {
+  const it = (n, k, d) => `<div class="arc"><span class="ico s-${k}"></span><div class="tx"><span class="n">${n}</span><span class="d">${d}</span></div></div>`;
+  const hoja = x => `<div class="z"><details><summary>Hechizos</summary><details><summary>Básicos</summary>\n${x}\n</details></details></div>`;
+  const uno = it('Bombarda', 'bom', 'Detona.'), dos = it('Protego', 'pro', 'Protege.');
+  const c = editar(hoja(uno + '\n' + dos), d => { d.arcanos.push(arcano('HECHIZOS', 'BÁSICOS', 'Alohomora')); });
+  assert.equal(c, hoja(uno + '\n' + dos + '\n<div class="arc"><span class="ico"></span><div class="tx"><span class="n">Alohomora</span><span class="d">Abre puertas.</span></div></div>'));
+  assert.equal(editar(hoja(uno + '\n' + dos), d => { d.arcanos = d.arcanos.filter(a => a.nombre !== 'Bombarda'); }), hoja(dos));
+});
+
+test('2.7.0 · una lista vacía («Nada por ahora») se estrena sin perder su marco', () => {
+  const c = editar('<div class="z"><details><summary>Hechizos</summary><div class="t"><b class="s">Domésticos</b><p><b>Accio:</b> Atrae.</p></div></details><details><summary>Pociones</summary><div class="t"><p>Nada por ahora.</p></div></details></div>',
+    d => { d.arcanos.push(arcano('POCIONES', 'BÁSICAS', 'Poción calmante', 'Calma.')); });
+  assert.ok(c.includes('<summary>Pociones</summary><div class="t"><b class="s">Básicas</b><p><b>Poción calmante:</b> Calma.</p></div>'), c);
+});
+
+test('2.7.0 · dos trasfondos con el mismo nombre y distinto nivel: solo cambia el pedido', () => {
+  const it = (n, d) => `<div class="it"><b>${n}</b><p>${d}</p></div>`;
+  const hoja = n => `<div class="z"><details><summary>Trasfondos</summary>${it('Informantes Académicos III', 'Un grupo de gente.')}${it('Informantes Académicos ' + n, 'Biólogos.')}${it('Biblioteca de Medicina I', 'Apuntes.')}</details></div>`;
+  assert.equal(editar(hoja('I'), d => { d.trasfondos.find(t => t.nota.includes('Biólogos')).nivel = 2; }), hoja('II'));
+  assert.equal(editar(hoja('I'), () => {}), hoja('I'));
+});
+
+test('2.7.0 · «[b]Inglés — Alto[/b]. …»: lo nuevo lleva el mismo formato', () => {
+  const hoja = x => `<div class="z"><details><summary>IDIOMAS</summary>\n[color=#5F507B]✦[/color] [b]Inglés — Alto[/b]. Estudió en Hogwarts.${x}</details></div>`;
+  assert.equal(editar(hoja(''), d => { d.idiomas.push({ nombre: 'Latín', nivel: 'Bajo', nota: 'Por su cuenta.' }); }), hoja('\n[color=#5F507B]✦[/color] [b]Latín — Bajo[/b]. Por su cuenta.'));
+});
+
+test('2.7.0 · lo que no se sabe escribir queda «a mano» y el código, igual', () => {
+  const b = '<div class="z"><div class="h">Atributos</div><div class="f"><span>Vigor</span><span>1</span></div></div>';
+  const p = [{ post: 1, bbcode: b }], a = L.leer(p).ficha, d = L.leer(p).ficha; d.atributos.Poder = 2;
+  const r = new EditorFicha(S, C, L).aplicar(a, d);
+  assert.equal(r.partes[0].despues, b);
+  assert.ok(r.manual.some(x => /Poder/.test(x)));
 });
