@@ -10,10 +10,10 @@
 //     cosa o si se descuadra una etiqueta, el cambio se deshace y va a la lista «a mano». Nunca dice
 //     «hecho» sin haberlo comprobado.
 // Los campos de texto, atributos, habilidades y combate se cambian como en el PAM antiguo (funcionaba bien).
-import { analizar, balance, partesDeLinea, visible, marco } from './Etiquetas.js?v=2.5.7';
-import { limpiarForo, seccion } from '../lectores/LectorFicha.js?v=2.5.7';
-import { combate, puntos } from '../reglas/Combate.js?v=2.5.7';
-import { norm, num, aRomano, escRe } from '../core/texto.js?v=2.5.7';
+import { analizar, balance, partesDeLinea, visible, marco } from './Etiquetas.js?v=2.6.0';
+import { limpiarForo, seccion } from '../lectores/LectorFicha.js?v=2.6.0';
+import { combate, puntos } from '../reglas/Combate.js?v=2.6.0';
+import { norm, num, aRomano, escRe } from '../core/texto.js?v=2.6.0';
 
 const SKILL_LV = ['Desentrenado (+0)', 'Novato (+1)', 'Competente (+2)', 'Experto (+4)', 'Maestro (+7)', 'Legendario (+9)'];
 const NIVEL_ARC = { dom: 'doméstico', bas: 'básico', int: 'intermedio', ava: 'avanzado', leg: 'legendario' };
@@ -222,6 +222,9 @@ export class EditorFicha {
 
   /** Inserta `contenido` como línea nueva justo después de la línea n, DENTRO de su bloque (R01). */
   #insertarTras(tx, post, n, contenido) {
+    // 2.6.0 · tras el título de un desplegable («…>IDIOMAS</summary>»), después de cerrarlo: si no, quedaba dentro del título
+    const t0 = tx.get(post), L0 = lineas(t0)[n], cierra = L0 ? L0.l.toLowerCase().lastIndexOf('</summary>') : -1;
+    if (cierra >= 0 && !visible(L0.l.slice(cierra)).trim()) { const k = L0.a + cierra + 10; tx.set(post, t0.slice(0, k) + '\n' + contenido + t0.slice(k)); return true; }
     const t = tx.get(post); const L = lineas(t), mapa = analizar(t), { a, b } = L[n];
     const { fin } = partesDeLinea(mapa, a, b, t);
     tx.set(post, t.slice(0, fin) + '\n' + contenido + t.slice(fin)); return true;

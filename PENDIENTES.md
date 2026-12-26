@@ -86,6 +86,13 @@ También en la 2.5.3, la ventana «Datos del foro → PAM» se revisa con esto e
 
 **2.4.0, arreglo (20/11/2026):** el staff a veces aprueba a varios en un mismo mensaje («¡Felicidades, Anastasia! … ¡Felicidades, Alain! …») y solo se contaba al primero: a Alain D. Balsan le salía que no había cobrado. Ahora `aprobacionesDeVeterania` devuelve todas las del mensaje, cada una con el nombre que va después de la anterior. Con el registro real (48 páginas): 34 mensajes aprueban a varios, y las aprobaciones con dueño pasan de 235 a 280. Las cuentas guardadas pasan a `v: 2`, así que lo contado con la regla vieja se vuelve a contar entero una vez. Prueba: `tests/unit/veterania.test.mjs`.
 
+**2.6.0 (26/12/2026):** se leen las fichas con tablilla propia.
+- `js/lectores/Tablilla.js` pasa el diseño al modelo oficial antes de leerlo, por cómo están puestas las cajas (no por los nombres de las clases): fila «Vigor» + «+1», entrada «Accio» + etiqueta + descripción, título suelto. **Ante la duda no toca nada**: una lista entera tomada por una sola entrada borraba el resto.
+- `LectorFicha`: otras viñetas (★ ⛧ † ►), atributos en romanos o con (T), niveles en femenino. `PartesFicha`: partes sin las marcas del modelo.
+- Comparado con 17 fichas reales (antes y después): mejoran 10 y ninguna pierde contenido de la ficha.
+- Al editar una tablilla (canjes, «Código para el foro»), lo que el editor no encuentra queda «a mano». Pendiente: que el editor escriba dentro de las cajas.
+- Pruebas: `tests/unit/tablillas.test.mjs`.
+
 **2.5.7 (26/12/2026):** Mi PJ mostraba 16 grageas en lugar de 76. En la bóveda de Hana, un spoiler explica la cuenta («Actuales: 16 + 60 = 76») y `leerSaldos` se quedaba con el 16. Ahora una cuenta escrita entera vale por su resultado. En la 2.5.6 se había dicho que esa bóveda se leía bien: se había probado con el texto visible, sin el spoiler. **Para probar lecturas, usar el HTML del mensaje, no el texto de la pantalla.**
 
 **2.5.6 (26/12/2026):** Mi PJ no actualizaba las grageas ni el sueldo de Hana.
