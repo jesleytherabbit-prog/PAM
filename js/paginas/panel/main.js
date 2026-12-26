@@ -1,31 +1,31 @@
 // @ts-check
 // Arranque del panel «Mi PJ» dentro del foro (el agente lo muestra en un iframe sin marco).
-import { ClienteAgente } from '../../servicios/agente/ClienteAgente.js?v=2.5.5';
-import { PROTOCOLO } from '../../servicios/agente/protocolo.js?v=2.5.5';
-import { cargarSistema, cargarCompendio, cargarForos, cargarCierresOficial, cargarDatosTabla, cargarEmpleosForo } from '../../datos/cargar.js?v=2.5.5';
-import { LectorFicha } from '../../lectores/LectorFicha.js?v=2.5.5';
-import { leerMiPj, aDatosMiPj } from '../../servicios/MiPj.js?v=2.5.5';
-import { crearPanelMiPj } from './MiPjPanel.js?v=2.5.5';
-import { temaDeRuta } from '../../reglas/RevisorBoveda.js?v=2.5.5';
-import { crearActividad } from '../../servicios/ActividadDelForo.js?v=2.5.5';
-import { crearLectorBiblioteca } from '../../servicios/BibliotecaDelForo.js?v=2.5.5';
-import { CLAVES_BIBLIOTECA } from './BibliotecaPanel.js?v=2.5.5';
-import { ES_OFICIAL, barraDeOficial, marcarCuarto } from '../../reglas/Oficiales.js?v=2.5.5';
-import { crearCanjesDelForo } from '../../servicios/CanjesDelForo.js?v=2.5.5';
-import { crearTarjetaCanjes } from './CanjesPanel.js?v=2.5.5';
-import { crearCanjesEnRegistro } from './CanjesEnRegistro.js?v=2.5.5';
-import { crearRevision } from '../../inspector/Revision.js?v=2.5.5';
-import { crearInspectorUI } from '../../inspector/InspectorUI.js?v=2.5.5';
-import { crearInspector } from '../../inspector/Inspector.js?v=2.5.5';
-import { normNombre } from '../../core/texto.js?v=2.5.5';
-import { crearColoreadorDelForo } from '../../servicios/ColoreadorDelForo.js?v=2.5.5';
-import { crearConfigDelForo } from '../../servicios/ConfigMiPjDelForo.js?v=2.5.5';
-import { atenderEditor } from '../../servicios/EditorDelForo.js?v=2.5.5';
-import { activo as estaActivo } from '../../reglas/ConfigMiPj.js?v=2.5.5';
-import { crearSueldoDelForo } from '../../servicios/SueldoDelForo.js?v=2.5.5';
-import { crearSueldoPanel } from './SueldoPanel.js?v=2.5.5';
-import { DIV } from '../registro/datos.js?v=2.5.5';
-import { crearLectorTema } from '../../pam/TemaAlForo.js?v=2.5.5';
+import { ClienteAgente } from '../../servicios/agente/ClienteAgente.js?v=2.5.6';
+import { PROTOCOLO } from '../../servicios/agente/protocolo.js?v=2.5.6';
+import { cargarSistema, cargarCompendio, cargarForos, cargarCierresOficial, cargarDatosTabla, cargarEmpleosForo } from '../../datos/cargar.js?v=2.5.6';
+import { LectorFicha } from '../../lectores/LectorFicha.js?v=2.5.6';
+import { leerMiPj, aDatosMiPj } from '../../servicios/MiPj.js?v=2.5.6';
+import { crearPanelMiPj } from './MiPjPanel.js?v=2.5.6';
+import { temaDeRuta } from '../../reglas/RevisorBoveda.js?v=2.5.6';
+import { crearActividad } from '../../servicios/ActividadDelForo.js?v=2.5.6';
+import { crearLectorBiblioteca } from '../../servicios/BibliotecaDelForo.js?v=2.5.6';
+import { CLAVES_BIBLIOTECA } from './BibliotecaPanel.js?v=2.5.6';
+import { ES_OFICIAL, barraDeOficial, marcarCuarto } from '../../reglas/Oficiales.js?v=2.5.6';
+import { crearCanjesDelForo } from '../../servicios/CanjesDelForo.js?v=2.5.6';
+import { crearTarjetaCanjes } from './CanjesPanel.js?v=2.5.6';
+import { crearCanjesEnRegistro } from './CanjesEnRegistro.js?v=2.5.6';
+import { crearRevision } from '../../inspector/Revision.js?v=2.5.6';
+import { crearInspectorUI } from '../../inspector/InspectorUI.js?v=2.5.6';
+import { crearInspector } from '../../inspector/Inspector.js?v=2.5.6';
+import { normNombre } from '../../core/texto.js?v=2.5.6';
+import { crearColoreadorDelForo } from '../../servicios/ColoreadorDelForo.js?v=2.5.6';
+import { crearConfigDelForo } from '../../servicios/ConfigMiPjDelForo.js?v=2.5.6';
+import { atenderEditor } from '../../servicios/EditorDelForo.js?v=2.5.6';
+import { activo as estaActivo } from '../../reglas/ConfigMiPj.js?v=2.5.6';
+import { crearSueldoDelForo } from '../../servicios/SueldoDelForo.js?v=2.5.6';
+import { crearSueldoPanel } from './SueldoPanel.js?v=2.5.6';
+import { DIV } from '../registro/datos.js?v=2.5.6';
+import { crearLectorTema } from '../../pam/TemaAlForo.js?v=2.5.6';
 
 const root = /** @type {HTMLElement} */ (document.getElementById('mipj'));
 
@@ -113,8 +113,9 @@ async function arrancar() {
       return { origen, escanear: lectorBib.escanear, guardarEnAgente: (k, v) => agente.guardarDato(k, v) };
     })() : null,
     // como Mi PJ: al leer el foro también se busca la respuesta de los Inspectores a tus peticiones
+    // 2.5.6: la veteranía llega aparte, cuando termina de contarse
     cargar: async () => {
-      const [r] = await Promise.all([leerMiPj(agente, { sistema, compendio, lector, foros, memoria, cierres }), servicioCanjes ? servicioCanjes.actualizarAprobaciones().catch(() => {}) : null]);
+      const [r] = await Promise.all([leerMiPj(agente, { sistema, compendio, lector, foros, memoria, cierres, alVeterania: v => panel.ponerVeterania(v) }), servicioCanjes ? servicioCanjes.actualizarAprobaciones().catch(() => {}) : null]);
       if (canjes) canjes.recargar();
       return aDatosMiPj(r, sistema);
     }

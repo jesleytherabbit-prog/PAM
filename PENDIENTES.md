@@ -86,6 +86,12 @@ También en la 2.5.3, la ventana «Datos del foro → PAM» se revisa con esto e
 
 **2.4.0, arreglo (20/11/2026):** el staff a veces aprueba a varios en un mismo mensaje («¡Felicidades, Anastasia! … ¡Felicidades, Alain! …») y solo se contaba al primero: a Alain D. Balsan le salía que no había cobrado. Ahora `aprobacionesDeVeterania` devuelve todas las del mensaje, cada una con el nombre que va después de la anterior. Con el registro real (48 páginas): 34 mensajes aprueban a varios, y las aprobaciones con dueño pasan de 235 a 280. Las cuentas guardadas pasan a `v: 2`, así que lo contado con la regla vieja se vuelve a contar entero una vez. Prueba: `tests/unit/veterania.test.mjs`.
 
+**2.5.6 (26/12/2026):** Mi PJ no actualizaba las grageas ni el sueldo de Hana.
+- **Nada se actualizaba:** desde la 2.4.0 la lectura esperaba a contar la veteranía, que con sesión son 116 páginas (49 del registro y 67 del anterior), y ni el panel ni el conteo guardaban nada hasta el final. Al cambiar de página del foro se volvía a empezar. Ahora la veteranía va aparte (`alVeterania` en `leerMiPj`, `ponerVeterania` en el panel), después de lo demás, y guarda su avance cada cuatro páginas.
+- **El sueldo seguía «esperando»:** el punto de una inicial («Serenity L. Clark») partía la frase que aprueba a varios. `frasesDe` (`js/reglas/Sueldo.js`) no corta en las iniciales y deja juntas las listas de menciones con @.
+- La bóveda de Hana (diseño propio, varios formularios por mensaje) se leía bien; quedó una prueba con ese formato.
+- Pruebas: `tests/unit/lectura-mi-pj.test.mjs`. Ya fallaba en `main` y sigue pendiente: `registro.test.mjs` (los estilos del AyM de la 2.5.5 no están entre las diferencias permitidas).
+
 **2.4.0 (19/11/2026):** tarjeta «✶ Veteranía» en el panel Mi PJ, con aviso en la pastilla y un interruptor para cada uno en «Configurar Mi PJ» (`panel.veterania` y `pastilla.veterania`).
 - **Te corresponden:** los años cumplidos desde la «Fecha de Activación» del perfil, o la de inscripción si no está. Se lee del perfil de tu primer mensaje de la ficha.
 - **Cobraste:** se cuenta en el Registro de Veteranía (`data/foros.json` → `veterania.registro`).

@@ -2,7 +2,7 @@
 // El sueldo del mes, de Mi PJ (pam-mi-pj.user.js 1.7.1) tal cual.
 // Cada mes se abre «Sueldos de <mes anterior>» en Sueldos Mensuales: pedís con el formulario, un inspector
 // contesta nombrándote y después lo sumás a la bóveda.
-import { normPalabras as norm, escRe, numForo as num } from '../core/texto.js?v=2.5.5';
+import { normPalabras as norm, escRe, numForo as num } from '../core/texto.js?v=2.5.6';
 
 export const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const S_NEG = /\b(falta|faltan|vuelve a postear|volve a postear|corrige|corregi|no es correct|no son correct|no esta correct|incorrect|no (se )?puede cobrar|no puedes cobrar|no podes cobrar|desgraciadamente|lamentablemente|no es valid|no son valid|no cuenta|no computa|denegad|rechazad)/;
@@ -13,9 +13,30 @@ export function montoSueldo(t) {
   return m ? num(m[1]) : null;
 }
 
+/**
+ * 2.5.6 · Las frases de un mensaje. El punto de una inicial no corta («Hana Park, Serenity L. Clark y Bruno vuestros
+ * sueldos son correctos»: tu nombre quedaba en una frase y el «son correctos» en otra), y una lista de menciones
+ * («@Hana Park, @Bruno Ketch y @Cora Blest vuestros sueldos…») va junta hasta lo que se dice de todos.
+ */
+function frasesDe(texto) {
+  const out = [];
+  const soloNombres = f => !/[.!?¡¿\n]/.test(f) && /[,\s](y|e)?\s*$/.test(f)
+    && f.replace(/[@,]/g, ' ').trim().split(/\s+/).every(w => /^(y|e|de|del|la)$/.test(w) || /^\p{Lu}/u.test(w));
+  for (const parrafo of String(texto).replace(/(^|[\s@])(\p{Lu})\.(?=\s+\p{Lu})/gu, '$1$2').split(/[.!?¡¿\n]+/)) {
+    let junta = '';
+    for (const f of parrafo.split(/(?=@)/)) {
+      junta += f;
+      if (/@/.test(junta) && soloNombres(junta)) continue;
+      out.push(junta); junta = '';
+    }
+    if (junta) out.push(junta);
+  }
+  return out;
+}
+
 /** Lo que dice un inspector de vos: la frase que te nombra (o la siguiente, si esa es solo tu nombre). */
 export function veredicto(texto, reNom) {
-  const frases = String(texto).split(/[.!?¡¿\n]+|(?=@)/);
+  const frases = frasesDe(texto);
   let out = null;
   frases.forEach((f, i) => {
     const n = norm(f); if (!reNom.test(n)) return;

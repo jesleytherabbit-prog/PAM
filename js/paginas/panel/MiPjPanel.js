@@ -7,10 +7,10 @@
 //   · los enlaces abren la página del foro (<base target="_top"> en panel.html).
 // Las tarjetas que aún no están en PAM (canjes) lo dicen en vez de «Tocá Actualizar».
 // Arreglos: R09 (los oficiales cerrados ya no salen en curso) y R10 (✕ para ocultar un oficial hasta volver a escribir en él).
-import { aFecha } from '../../lectores/FechaForo.js?v=2.5.5';
-import { estadoSueldo } from '../../reglas/Sueldo.js?v=2.5.5';
-import { grageasOf, sinMarcaOficial } from '../../reglas/Oficiales.js?v=2.5.5';
-import { crearBibliotecaOficiales } from './BibliotecaPanel.js?v=2.5.5';
+import { aFecha } from '../../lectores/FechaForo.js?v=2.5.6';
+import { estadoSueldo } from '../../reglas/Sueldo.js?v=2.5.6';
+import { grageasOf, sinMarcaOficial } from '../../reglas/Oficiales.js?v=2.5.6';
+import { crearBibliotecaOficiales } from './BibliotecaPanel.js?v=2.5.6';
 
 const TEMA_AVADENSE = { skin: 'avadense', ink: '#171a2b', panel: '#1e2236', 'panel-2': '#262a42', parchment: '#F1EADF', 'parchment-dim': '#a7a1b6', gold: '#B49768',
   'gold-bright': '#d6bd8f', 'arcane-bright': '#cf94a3', good: '#93b8a0', bad: '#d98377', 'line-strong': 'rgba(241,234,223,.16)', 'accent-ink': '#1b1e30',
@@ -398,12 +398,21 @@ export function crearPanelMiPj({ root, documento, guardado = null, cargar, agent
       const d = await cargar();
       if (d) {
         if (d.oficiales == null) d.oficiales = (datos && datos.oficiales) || [];
+        if (d.veterania == null) d.veterania = vetNueva || (datos && datos.veterania) || null; // 2.5.6: llega aparte (ponerVeterania)
         datos = d; sv(K.datos, datos); if (d.errores && d.errores.length && !(d.ficha && d.boveda)) error = d.errores.join(' ');
         const C = gv('mipj.cuentas', {}); C[UID] = { nombre: YO, leido: datos.leido }; sv('mipj.cuentas', C);
       }
       else error = 'No se pudo leer el foro.';
     } catch (e) { error = 'No se pudo leer el foro: ' + (e instanceof Error ? e.message : String(e)); }
     cargando = false; pintar();
+  }
+
+  /** 2.5.6 · La veteranía, que se cuenta aparte para no frenar la bóveda, el sueldo y lo demás. */
+  let vetNueva = null;
+  function ponerVeterania(v) {
+    vetNueva = v; // si terminó antes que lo demás, leerForo la pone
+    if (!datos) return;
+    datos.veterania = v; sv(K.datos, datos); pintar();
   }
 
   root.addEventListener('click', e => {
@@ -493,7 +502,7 @@ export function crearPanelMiPj({ root, documento, guardado = null, cargar, agent
   aplicarTema();
   pintar();
   return {
-    pintar, actualizar, ponerTema, enviarAPam, alCierrePam,
+    pintar, actualizar, ponerVeterania, ponerTema, enviarAPam, alCierrePam,
     /** Abre el panel (al llegar desde PAM a publicar la petición). */
     abrir() { ui.abierto = true; sv(K.ui, ui); pintar(); },
     /** El agente avisa cuando cambia el tamaño de la ventana del foro. */
