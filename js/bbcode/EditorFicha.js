@@ -11,15 +11,17 @@
 //     «hecho» sin haberlo comprobado.
 // 2.7.0 · Con tablilla propia, los datos en cajas los cambia js/bbcode/EditorCajas.js, con la misma comprobación.
 // Los campos de texto, atributos, habilidades y combate se cambian como en el PAM antiguo (funcionaba bien).
-import { analizar, balance, partesDeLinea, visible, marco } from './Etiquetas.js?v=2.7.0';
-import * as Cajas from './EditorCajas.js?v=2.7.0';
-import { limpiarForo, seccion } from '../lectores/LectorFicha.js?v=2.7.0';
-import { combate, puntos } from '../reglas/Combate.js?v=2.7.0';
-import { norm, num, aRomano, escRe } from '../core/texto.js?v=2.7.0';
+import { analizar, balance, partesDeLinea, visible, marco } from './Etiquetas.js?v=2.7.1';
+import * as Cajas from './EditorCajas.js?v=2.7.1';
+import { limpiarForo, seccion } from '../lectores/LectorFicha.js?v=2.7.1';
+import { combate, puntos } from '../reglas/Combate.js?v=2.7.1';
+import { norm, num, aRomano, escRe } from '../core/texto.js?v=2.7.1';
 
 const SKILL_LV = ['Desentrenado (+0)', 'Novato (+1)', 'Competente (+2)', 'Experto (+4)', 'Maestro (+7)', 'Legendario (+9)'];
 const NIVEL_ARC = { dom: 'doméstico', bas: 'básico', int: 'intermedio', ava: 'avanzado', leg: 'legendario' };
 const TIER_PAL = { dom: ['DOMÉSTICOS', 'DOMÉSTICAS'], bas: ['BÁSICOS', 'BÁSICAS'], int: ['INTERMEDIOS', 'INTERMEDIAS'], ava: ['AVANZADOS', 'AVANZADAS'] };
+/** «nivel intermedio» es Medio. @type {Record<string, string>} */
+const OTRO_NIVEL = { Bajo: 'Básico', Medio: 'Intermedio', Alto: 'Avanzado' };
 const ORDEN_TIER = ['dom', 'bas', 'int', 'ava', 'leg'];
 
 const normLinea = s => norm(String(s).replace(/^[^A-Za-zÁÉÍÓÚáéíóúÑñ0-9]+/, '')).replace(/\s+/g, ' ');
@@ -155,7 +157,7 @@ export class EditorFicha {
     for (const i of despues.idiomas) {
       const o = actual.idiomas.find(x => kId(x) === kId(i));
       if (!o || o.nivel === i.nivel) continue;
-      const formas = enCajas((t, c) => Cajas.entradaCambia(t, c, 'o:idiomas', k => empieza(o.nombre, k), o.nivel, i.nivel)).concat(this.#lineasCon(textos, l => normLinea(l).startsWith(norm(o.nombre))).flatMap(([post, n]) => this.#formasPalabra(textos, post, n, o.nivel, i.nivel)));
+      const formas = enCajas((t, c) => Cajas.entradaCambia(t, c, 'o:idiomas', k => empieza(o.nombre, k), o.nivel, i.nivel)).concat(this.#lineasCon(textos, l => normLinea(l).startsWith(norm(o.nombre))).flatMap(([post, n]) => (OTRO_NIVEL[o.nivel] ? [o.nivel, OTRO_NIVEL[o.nivel]] : [o.nivel]).flatMap(v => this.#formasPalabra(textos, post, n, v, i.nivel))));
       const ok = intentar(`Idioma ${i.nombre}: ${o.nivel} → ${i.nivel}`, formas, r => ({ ...r, idiomas: [...quitar1(r.idiomas, kId(o) + '|' + o.nivel), kId(i) + '|' + i.nivel].sort() }));
       if (!ok) manual.push(`Idioma ${i.nombre}: cámbialo a mano a ${i.nivel}`);
     }
@@ -505,7 +507,7 @@ export class EditorFicha {
     for (const x of despues.artes) {
       const old = antes.artes.find(y => norm(y.nombre) === norm(x.nombre));
       if (old && num(old.nivel) === num(x.nivel)) continue;
-      const re = new RegExp(`(→\\s*(?:Arte\\s*\\/\\s*Artesanía\\s*\\(\\s*)?${escRe(x.nombre)}\\s*\\)?\\s*:${CLOSE}[ \\t]*${OPEN})(${LV})`, 'i');
+      const re = new RegExp(`(→\\s*(?:(?:Arte\\s*\\/\\s*Artesanía|Artesanía|Arte)\\s*\\(\\s*)?${escRe(x.nombre)}\\s*\\)?\\s*:${CLOSE}[ \\t]*${OPEN})(${LV})`, 'i');
       if (!rep(re, (m, pre) => pre + SKILL_LV[num(x.nivel)], `Arte/Artesanía (${x.nombre})`)) pend.push({ que: `Arte/Artesanía (${x.nombre})`, manual: `Arte/Artesanía ${x.nombre}: añádela a mano (${SKILL_LV[num(x.nivel)]})`, f: (t, c) => (old ? Cajas.habilidad(t, c, 'arte', [x.nombre], num(x.nivel)) : Cajas.arteNuevo(t, c, x.nombre, num(x.nivel))), esperado: arteEsperado(x, old),
         // en el modelo oficial: una línea más, copiada de la del último Arte
         formas: old ? [] : antes.artes.flatMap(y => orden.map(post => tx => {

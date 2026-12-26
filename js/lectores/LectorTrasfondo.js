@@ -8,8 +8,8 @@
 //   «Influencia II: Gobierno Mágico de los Estados Unidos / MACUSA.»  el «/» es parte del nombre
 //   «Biblioteca — Medicina — Heridas mágicas III: nota», «IV Biblioteca — Medicina», «Biblioteca Medicina IV»…
 // Si no se entiende, devuelve null y quien llama guarda la línea para revisarla (nunca «nivel 0»).
-import { norm, deRomano } from '../core/texto.js?v=2.7.0';
-import { Trasfondo } from '../modelos/Trasfondo.js?v=2.7.0';
+import { norm, deRomano } from '../core/texto.js?v=2.7.1';
+import { Trasfondo } from '../modelos/Trasfondo.js?v=2.7.1';
 
 const TIPOS = ['Biblioteca', 'Influencia', 'Informantes', 'Seguidores'];
 const NIVEL = '(VI|V|IV|I{1,3}|[1-6])';
@@ -23,7 +23,7 @@ export class LectorTrasfondo {
 
   /**
    * @param {string} linea línea ya limpia (sin BBCode ni viñeta)
-   * @param {{ tipo?: string, categoria?: string, origen?: {tema?: number|null, post?: number|null} }} [contexto]
+   * @param {{ tipo?: string, categoria?: string, personaje?: string, origen?: {tema?: number|null, post?: number|null} }} [contexto]
    *        tipo y categoría de los encabezados bajo los que está la línea
    * @returns {Trasfondo|null}
    */
@@ -65,10 +65,11 @@ export class LectorTrasfondo {
     const nota = corte ? corte[2].trim() : '';
     const finIdentidad = nombre.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
     if (finIdentidad && deRomano(finIdentidad[2]) == null) { nombre = finIdentidad[1].trim(); identidad = identidad || finIdentidad[2].trim(); }
+    const deEl = !!ctx.personaje && !!nota && norm(nombre).startsWith(norm(ctx.personaje).split(/\s+/)[0] + ' ') && nombre.split(/\s+/).length > 3; // «Robert conoce a muchísima gente. Más de…»
     const cats = this.#categorias(tipo, nombre, ctx);
     // «Influencia V: Irvin Giles ya no necesita ocupar el cargo…» o «Seguidores VI (Zacharias Hayes): Hay
     // organizaciones…»: no es un nombre, es la descripción (la categoría la da el encabezado)
-    if (cats.estadoLectura === 'revisar' && (esFrase(nombre) || identidadDelante)) return { nivel, identidad, ...this.#categorias(tipo, '', ctx), nota: cuerpo };
+    if (cats.estadoLectura === 'revisar' && (esFrase(nombre) || identidadDelante || deEl)) return { nivel, identidad, ...this.#categorias(tipo, '', ctx), nota: cuerpo };
     return { nivel, identidad, ...cats, nota };
   }
 

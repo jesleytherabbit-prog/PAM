@@ -4,7 +4,7 @@
 // copia la caja de otro de la misma lista (así sale con el mismo diseño). Cada función recibe el código y sus cajas y
 // devuelve el código nuevo, o null si no sabe hacerlo. No comprueba nada: EditorFicha vuelve a leer la ficha después de
 // cada cambio y, si algo no quedó como debía, lo deshace y lo deja «a mano».
-import { norm } from '../core/texto.js?v=2.7.0';
+import { norm } from '../core/texto.js?v=2.7.1';
 
 /** @typedef {import('../lectores/Tablilla.js').Caja} Caja */
 const NIVEL = ['Desentrenado', 'Novato', 'Competente', 'Experto', 'Maestro', 'Legendario'];
