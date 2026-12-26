@@ -9,11 +9,13 @@
 //   · CADA cambio se comprueba volviendo a leer la ficha: si el dato no queda como debe, si se mueve otra
 //     cosa o si se descuadra una etiqueta, el cambio se deshace y va a la lista «a mano». Nunca dice
 //     «hecho» sin haberlo comprobado.
+// 2.7.0 · Con tablilla propia, los datos en cajas los cambia js/bbcode/EditorCajas.js, con la misma comprobación.
 // Los campos de texto, atributos, habilidades y combate se cambian como en el PAM antiguo (funcionaba bien).
-import { analizar, balance, partesDeLinea, visible, marco } from './Etiquetas.js?v=2.5.7';
-import { limpiarForo, seccion } from '../lectores/LectorFicha.js?v=2.5.7';
-import { combate, puntos } from '../reglas/Combate.js?v=2.5.7';
-import { norm, num, aRomano, escRe } from '../core/texto.js?v=2.5.7';
+import { analizar, balance, partesDeLinea, visible, marco } from './Etiquetas.js?v=2.7.0';
+import * as Cajas from './EditorCajas.js?v=2.7.0';
+import { limpiarForo, seccion } from '../lectores/LectorFicha.js?v=2.7.0';
+import { combate, puntos } from '../reglas/Combate.js?v=2.7.0';
+import { norm, num, aRomano, escRe } from '../core/texto.js?v=2.7.0';
 
 const SKILL_LV = ['Desentrenado (+0)', 'Novato (+1)', 'Competente (+2)', 'Experto (+4)', 'Maestro (+7)', 'Legendario (+9)'];
 const NIVEL_ARC = { dom: 'doméstico', bas: 'básico', int: 'intermedio', ava: 'avanzado', leg: 'legendario' };
@@ -39,6 +41,13 @@ function resumen(f) {
   };
 }
 const quitar1 = (l, x) => { const i = l.indexOf(x); return i < 0 ? l : [...l.slice(0, i), ...l.slice(i + 1)]; };
+
+/** 2.7.0 · Línea nueva como `c` cuando solo el nombre (que empieza en `at`) lleva formato: «[b]Nombre[/b]: descripción». */
+function nombreMarcado(c, at, nombre, nota) {
+  const m = c.slice(at).match(/^[^[\]<>\n]*?(\s*:\s*)?((?:\[\/[a-z]+\]|<\/[a-z]+>)+)(\s*[:.]\s*)?/i); if (!m) return null;
+  const linea = marco(c, at).prefijo + nombre + (nota && m[1] ? m[1] : '') + m[2] + (nota ? (m[1] ? (/\s$/.test(m[1]) ? '' : ' ') : m[3] ?? ': ') + nota : m[3]?.trim() === '.' ? '.' : '');
+  return JSON.stringify(balance(linea)) === JSON.stringify(balance(c)) ? linea : null;
+}
 
 /** Posición [a, b) de cada línea del texto. */
 function lineas(texto) {
@@ -90,47 +99,63 @@ export class EditorFicha {
     };
 
     // ---------- 1. campos, atributos, habilidades y combate (como el PAM antiguo) ----------
-    this.#campos(textos, orden, antes, despues, hechos, manual);
+    // 2.7.0 · la misma forma en cada mensaje, sobre sus cajas (si la ficha no tiene tablilla, no hay ninguna)
+    const enCajas = f => (this.lector.cajas ? orden.map(post => tx => {
+      const t = tx.get(post), cajas = this.lector.cajas(t), r = cajas.length ? f(t, cajas) : null;
+      if (r == null || r === t) return false;
+      tx.set(post, r); return true;
+    }) : []);
+    const empieza = (k, texto) => normLinea(texto).startsWith(normLinea(k)), igualA = n => k => normLinea(k) === normLinea(n);
+    const secArc = a => 'm:' + (a.tipo === 'especial' ? 'objeto' : a.tipo);
+    /** @type {{ que: string, manual: string, f: (raw: string, cajas: any[]) => string|null, esperado: (r: any) => any, formas?: ((tx: Map<number, string>) => boolean)[] }[]} */ const pend = [];
+    this.#campos(textos, orden, antes, despues, hechos, manual, pend);
     actual = leer(textos);
+    for (const p of pend) if (!intentar(p.que, enCajas(p.f).concat(p.formas ?? []), p.esperado)) manual.push(p.manual);
 
     // ---------- 2. quitar ----------
     const nuevosArc = despues.arcanos.map(kArc);
     for (const a of [...actual.arcanos]) {
       if (nuevosArc.includes(kArc(a))) continue;
-      const ok = intentar(`Quitado: ${a.nombre}`, [tx => this.#quitarLinea(tx, a.origen.post, a.textoOriginal)], r => ({ ...r, arcanos: quitar1(r.arcanos, kArc(a)) }));
+      const ok = intentar(`Quitado: ${a.nombre}`, [...enCajas((t, c) => Cajas.entradaFuera(t, c, secArc(a), igualA(a.nombre))), tx => this.#quitarLinea(tx, a.origen.post, a.textoOriginal)], r => ({ ...r, arcanos: quitar1(r.arcanos, kArc(a)) }));
       if (!ok) manual.push(`Arcano ${a.nombre}: lo quitaste; bórralo a mano`);
     }
-    const nuevosBg = despues.trasfondos.map(kBg);
-    for (const t of [...actual.trasfondos]) {
-      if (nuevosBg.includes(kBg(t))) continue;
-      const ok = intentar(`Quitado: ${this.#nombreBg(t)}`, [tx => this.#quitarLinea(tx, t.origen.post, t.textoOriginal)], r => ({ ...r, trasfondos: quitar1(r.trasfondos, kBgN(t)) }));
+    // 2.7.0 · puede haber dos «Informantes Académicos» con distinto nivel: primero se emparejan los que siguen igual
+    const bgA = [...actual.trasfondos], bgD = [...despues.trasfondos], bgPares = [];
+    const pareja = igual => { for (const t of [...bgD]) { const i = bgA.findIndex(o => igual(o, t)); if (i < 0) continue; bgPares.push([bgA[i], t]); bgA.splice(i, 1); bgD.splice(bgD.indexOf(t), 1); } };
+    pareja((o, t) => kBgN(o) === kBgN(t) && o.textoOriginal === t.textoOriginal);
+    pareja((o, t) => kBgN(o) === kBgN(t));
+    pareja((o, t) => kBg(o) === kBg(t) && o.textoOriginal === t.textoOriginal);
+    pareja((o, t) => kBg(o) === kBg(t));
+    const letras = s => norm(s).replace(/[^a-z0-9]/g, '').slice(0, 70);
+    const esBg = o => (k, c) => empieza(k, o.textoOriginal) && letras(o.textoOriginal).startsWith(letras(c.P.map(x => x.t).join('')).slice(0, 60));
+    for (const t of bgA) {
+      const ok = intentar(`Quitado: ${this.#nombreBg(t)}`, [...enCajas((x, c) => Cajas.entradaFuera(x, c, 'o:bg', esBg(t))), tx => this.#quitarLinea(tx, t.origen.post, t.textoOriginal)], r => ({ ...r, trasfondos: quitar1(r.trasfondos, kBgN(t)) }));
       if (!ok) manual.push(`Trasfondo ${this.#nombreBg(t)}: lo quitaste; bórralo a mano`);
     }
     for (const i of [...actual.idiomas]) {
       if (despues.idiomas.some(x => kId(x) === kId(i))) continue;
-      const ok = intentar(`Quitado: idioma ${i.nombre}`, this.#lineasCon(textos, l => normLinea(l).startsWith(norm(i.nombre)) && norm(l).includes(norm(i.nivel))).map(([post, n]) => tx => this.#quitarIndice(tx, post, n)),
+      const ok = intentar(`Quitado: idioma ${i.nombre}`, enCajas((t, c) => Cajas.entradaFuera(t, c, 'o:idiomas', k => empieza(i.nombre, k))).concat(this.#lineasCon(textos, l => normLinea(l).startsWith(norm(i.nombre)) && norm(l).includes(norm(i.nivel))).map(([post, n]) => tx => this.#quitarIndice(tx, post, n))),
         r => ({ ...r, idiomas: quitar1(r.idiomas, kId(i) + '|' + i.nivel) }));
       if (!ok) manual.push(`Idioma ${i.nombre}: lo quitaste; bórralo a mano`);
     }
     for (const t of [...actual.talentos]) {
       if (despues.talentos.some(x => kTal(x) === kTal(t))) continue;
-      const ok = intentar(`Quitado: talento ${t.nombre}`, this.#lineasCon(textos, l => normLinea(l).startsWith(norm(t.nombre))).map(([post, n]) => tx => this.#quitarIndice(tx, post, n)),
+      const ok = intentar(`Quitado: talento ${t.nombre}`, enCajas((x, c) => Cajas.entradaFuera(x, c, 'o:tal', igualA(t.nombre))).concat(this.#lineasCon(textos, l => normLinea(l).startsWith(norm(t.nombre))).map(([post, n]) => tx => this.#quitarIndice(tx, post, n))),
         r => ({ ...r, talentos: quitar1(r.talentos, kTal(t)) }));
       if (!ok) manual.push(`Talento ${t.nombre}: lo quitaste; bórralo a mano`);
     }
 
     // ---------- 3. cambios de nivel ----------
-    for (const t of despues.trasfondos) {
-      const o = actual.trasfondos.find(x => kBg(x) === kBg(t));
-      if (!o || o.nivel === t.nivel) continue;
-      const ok = intentar(`Trasfondo ${this.#nombreBg(t)}: ${aRomano(o.nivel)} → ${aRomano(t.nivel)}`, this.#formasNivel(textos, o.origen.post, o.textoOriginal, [aRomano(o.nivel), String(o.nivel)], aRomano(t.nivel)),
+    for (const [o, t] of bgPares) {
+      if (o.nivel === t.nivel) continue;
+      const ok = intentar(`Trasfondo ${this.#nombreBg(t)}: ${aRomano(o.nivel)} → ${aRomano(t.nivel)}`, this.#formasNivel(textos, o.origen.post, o.textoOriginal, [aRomano(o.nivel), String(o.nivel)], aRomano(t.nivel)).concat(enCajas((x, c) => Cajas.entradaCambia(x, c, 'o:bg', esBg(o), aRomano(o.nivel), aRomano(t.nivel)))),
         r => ({ ...r, trasfondos: [...quitar1(r.trasfondos, kBgN(o)), kBgN(t)].sort() }));
       if (!ok) manual.push(`Trasfondo ${this.#nombreBg(t)}: cámbialo a mano a ${aRomano(t.nivel)}`);
     }
     for (const i of despues.idiomas) {
       const o = actual.idiomas.find(x => kId(x) === kId(i));
       if (!o || o.nivel === i.nivel) continue;
-      const formas = this.#lineasCon(textos, l => normLinea(l).startsWith(norm(o.nombre))).flatMap(([post, n]) => this.#formasPalabra(textos, post, n, o.nivel, i.nivel));
+      const formas = enCajas((t, c) => Cajas.entradaCambia(t, c, 'o:idiomas', k => empieza(o.nombre, k), o.nivel, i.nivel)).concat(this.#lineasCon(textos, l => normLinea(l).startsWith(norm(o.nombre))).flatMap(([post, n]) => this.#formasPalabra(textos, post, n, o.nivel, i.nivel)));
       const ok = intentar(`Idioma ${i.nombre}: ${o.nivel} → ${i.nivel}`, formas, r => ({ ...r, idiomas: [...quitar1(r.idiomas, kId(o) + '|' + o.nivel), kId(i) + '|' + i.nivel].sort() }));
       if (!ok) manual.push(`Idioma ${i.nombre}: cámbialo a mano a ${i.nivel}`);
     }
@@ -142,7 +167,9 @@ export class EditorFicha {
         let formas = [];
         if (vA > 0 && vD > 0) formas = this.#lineasCon(textos, l => normLinea(l).startsWith(norm(k))).flatMap(([post, n]) => this.#formasPalabra(textos, post, n, aRomano(vA), aRomano(vD)));
         else if (vA > 0 && vD === 0) formas = this.#lineasCon(textos, l => normLinea(l).startsWith(norm(k))).map(([post, n]) => tx => this.#quitarIndice(tx, post, n));
-        else formas = this.#formasNuevaEnSeccion(textos, campo === 'ventajas' ? 'o:adv' : 'o:esp', `${k} ${aRomano(vD)}`);
+        else formas = this.#formasCopiando(textos, Object.keys(actual[campo]).filter(x => num(actual[campo][x]) > 0), () => `${k} ${aRomano(vD)}`, campo === 'ventajas' ? 'o:adv' : 'o:esp', `${k} ${aRomano(vD)}`);
+        const sec = campo === 'ventajas' ? 'o:adv' : 'o:esp', suya = x => empieza(k, x);
+        formas = enCajas((t, c) => (vA > 0 && vD > 0 ? Cajas.entradaCambia(t, c, sec, suya, aRomano(vA), aRomano(vD)) : vD === 0 ? Cajas.entradaFuera(t, c, sec, suya) : Cajas.entradaNueva(t, c, { sec, nombre: `${k} ${aRomano(vD)}` }))).concat(formas);
         if (!intentar(`${grupo} ${k}: ${vA ? aRomano(vA) : '—'} → ${vD ? aRomano(vD) : '—'}`, formas, esperado)) manual.push(`${grupo} ${k}: ponla a mano en ${vD ? aRomano(vD) : 'ninguna'}`);
       }
     }
@@ -151,12 +178,11 @@ export class EditorFicha {
     for (const a of despues.arcanos) {
       if (actual.arcanos.some(x => kArc(x) === kArc(a))) continue;
       const desc = a.descripcion || (a.ref ? this.compendio.porId(a.ref)?.texto ?? '' : '');
-      const ok = intentar(`Añadido: ${a.nombre}`, this.#formasArcano(textos, actual, a, desc), r => ({ ...r, arcanos: [...r.arcanos, kArc(a)].sort() }));
+      const ok = intentar(`Añadido: ${a.nombre}`, enCajas((t, c) => Cajas.arcanoNuevo(t, c, { tipo: secArc(a).slice(2), nivel: a.nivel, nombre: a.nombre, desc })).concat(this.#formasArcano(textos, actual, a, desc)), r => ({ ...r, arcanos: [...r.arcanos, kArc(a)].sort() }));
       if (!ok) manual.push(`Arcano nuevo ${a.nombre} (${a.tipo} ${NIVEL_ARC[a.nivel] ?? a.nivel}): añádelo a mano`);
     }
-    for (const t of despues.trasfondos) {
-      if (actual.trasfondos.some(x => kBg(x) === kBg(t))) continue;
-      const ok = intentar(`Añadido: ${this.#nombreBg(t)}`, this.#formasTrasfondo(textos, actual, t), r => ({ ...r, trasfondos: [...r.trasfondos, kBgN(t)].sort() }));
+    for (const t of bgD) {
+      const ok = intentar(`Añadido: ${this.#nombreBg(t)}`, enCajas((x, c) => { const h = actual.trasfondos.find(y => /\s[>›]\s/.test(y.textoOriginal)); return Cajas.entradaNueva(x, c, { sec: 'o:bg', nombre: [t.tipo, t.categoria, t.especifico].filter(Boolean).join(h ? ' > ' : ' — ') + ' ' + aRomano(t.nivel) + (t.identidad ? ` (${t.identidad})` : ''), desc: t.nota }); }).concat(this.#formasTrasfondo(textos, actual, t)), r => ({ ...r, trasfondos: [...r.trasfondos, kBgN(t)].sort() }));
       if (!ok) manual.push(`Trasfondo nuevo ${this.#nombreBg(t)}: añádelo a mano`);
     }
     for (const i of despues.idiomas) {
@@ -164,22 +190,22 @@ export class EditorFicha {
       const formas = this.#formasCopiando(textos, actual.idiomas.map(x => x.nombre), h => {
         const m = visible(h.contenido).match(new RegExp(`${escRe(h.nombre)}(\\s*(?:—|–|-|:|\\()\\s*(?:nivel\\s+)?)`, 'i'));
         return i.nombre + (m ? m[1] : ' — ') + i.nivel + (m && m[1].includes('(') ? ')' : '');
-      }, 'o:idiomas', `${i.nombre} — ${i.nivel}`);
-      if (!intentar(`Añadido: idioma ${i.nombre} (${i.nivel})`, formas, r => ({ ...r, idiomas: [...r.idiomas, kId(i) + '|' + i.nivel].sort() }))) manual.push(`Idioma ${i.nombre} (${i.nivel}): añádelo a mano`);
+      }, 'o:idiomas', `${i.nombre} — ${i.nivel}`, i.nota);
+      if (!intentar(`Añadido: idioma ${i.nombre} (${i.nivel})`, enCajas((t, c) => Cajas.entradaNueva(t, c, { sec: 'o:idiomas', nombre: i.nombre, nivel: i.nivel, desc: i.nota })).concat(formas), r => ({ ...r, idiomas: [...r.idiomas, kId(i) + '|' + i.nivel].sort() }))) manual.push(`Idioma ${i.nombre} (${i.nivel}): añádelo a mano`);
     }
     for (const t of despues.talentos) {
       if (actual.talentos.some(x => kTal(x) === kTal(t))) continue;
       const txt = t.nombre + (t.nota ? ` (${t.nota})` : '');
       const formas = this.#formasCopiando(textos, actual.talentos.map(x => x.nombre), () => txt, 'o:tal', txt);
-      if (!intentar(`Añadido: talento ${t.nombre}`, formas, r => ({ ...r, talentos: [...r.talentos, kTal(t)].sort() }))) manual.push(`Talento ${t.nombre}: añádelo a mano`);
+      if (!intentar(`Añadido: talento ${t.nombre}`, enCajas((x, c) => Cajas.entradaNueva(x, c, { sec: 'o:tal', nombre: t.nombre, desc: t.nota })).concat(formas), r => ({ ...r, talentos: [...r.talentos, kTal(t)].sort() }))) manual.push(`Talento ${t.nombre}: añádelo a mano`);
     }
     const titA = actual.titulos.map(norm);
     for (const t of despues.titulos.filter(x => x.trim() && !titA.includes(norm(x)))) {
       const formas = this.#formasCopiando(textos, actual.titulos.filter(x => x.trim() && x.trim() !== '-'), () => t, 'o:tit', t);
-      if (!intentar(`Añadido: título ${t}`, formas, r => ({ ...r, titulos: [...r.titulos, norm(t)].sort() }))) manual.push(`Título «${t}»: añádelo a mano`);
+      if (!intentar(`Añadido: título ${t}`, enCajas((x, c) => { const [n, ...d] = t.split(/\s*[—–]\s*/); return Cajas.entradaNueva(x, c, { sec: 'o:tit', nombre: n, desc: d.join(' — ') }); }).concat(formas), r => ({ ...r, titulos: [...r.titulos, norm(t)].sort() }))) manual.push(`Título «${t}»: añádelo a mano`);
     }
     for (const t of actual.titulos.filter(x => x.trim() && !despues.titulos.map(norm).includes(norm(x))))
-      if (!intentar(`Quitado: título ${t}`, this.#lineasCon(textos, l => normLinea(l) === normLinea(t)).map(([post, n]) => tx => this.#quitarIndice(tx, post, n)), r => ({ ...r, titulos: quitar1(r.titulos, norm(t)) }))) manual.push(`Título «${t}»: quítalo a mano`);
+      if (!intentar(`Quitado: título ${t}`, enCajas((x, c) => Cajas.entradaFuera(x, c, 'o:tit', (_, e) => normLinea(e.P.map(y => y.t).join(' — ')) === normLinea(t))).concat(this.#lineasCon(textos, l => normLinea(l) === normLinea(t)).map(([post, n]) => tx => this.#quitarIndice(tx, post, n))), r => ({ ...r, titulos: quitar1(r.titulos, norm(t)) }))) manual.push(`Título «${t}»: quítalo a mano`);
 
     // ---------- 5. lo que no se pudo comprobar ----------
     const fin = resumen(actual), quiero = resumen(despues);
@@ -222,6 +248,9 @@ export class EditorFicha {
 
   /** Inserta `contenido` como línea nueva justo después de la línea n, DENTRO de su bloque (R01). */
   #insertarTras(tx, post, n, contenido) {
+    // 2.6.0 · tras el título de un desplegable («…>IDIOMAS</summary>»), después de cerrarlo: si no, quedaba dentro del título
+    const t0 = tx.get(post), L0 = lineas(t0)[n], cierra = L0 ? L0.l.toLowerCase().lastIndexOf('</summary>') : -1;
+    if (cierra >= 0 && !visible(L0.l.slice(cierra)).trim()) { const k = L0.a + cierra + 10; tx.set(post, t0.slice(0, k) + '\n' + contenido + t0.slice(k)); return true; }
     const t = tx.get(post); const L = lineas(t), mapa = analizar(t), { a, b } = L[n];
     const { fin } = partesDeLinea(mapa, a, b, t);
     tx.set(post, t.slice(0, fin) + '\n' + contenido + t.slice(fin)); return true;
@@ -262,7 +291,7 @@ export class EditorFicha {
    * quede con las mismas etiquetas abiertas y cerradas. Si no hay, tras el encabezado de la sección.
    * @param {(h: {nombre: string, contenido: string}) => string} construir el texto nuevo (sin formato)
    */
-  #formasCopiando(textos, nombresHermanos, construir, codigoSeccion, textoSinHermano) {
+  #formasCopiando(textos, nombresHermanos, construir, codigoSeccion, textoSinHermano, nota = '') {
     const formas = [];
     for (const nombre of [...nombresHermanos].reverse()) {
       for (const [post, n] of this.#lineasCon(textos, l => normLinea(l).startsWith(norm(nombre)))) {
@@ -273,6 +302,11 @@ export class EditorFicha {
           const linea = prefijo + construir({ nombre, contenido: c }) + sufijo;
           if (JSON.stringify(balance(linea)) !== JSON.stringify(balance(c))) return false;
           return this.#insertarTras(tx, post, n, linea);
+        });
+        formas.push(tx => { // «[b]Inglés — Alto[/b]. Cursó en…»: el formato es solo del nombre
+          const c = this.#contenido(tx.get(post), n), at = c.toLowerCase().indexOf(String(nombre).toLowerCase());
+          const linea = at < 0 ? null : nombreMarcado(c, at, construir({ nombre, contenido: c }), nota);
+          return linea != null && this.#insertarTras(tx, post, n, linea);
         });
       }
     }
@@ -396,12 +430,23 @@ export class EditorFicha {
         if (JSON.stringify(balance(linea)) !== JSON.stringify(balance(c))) return false;
         return this.#insertarTras(tx, sib.origen.post, n, linea);
       });
+      formas.push(tx => { // «[b]Biblioteca — Medicina III[/b]: Acceso a…»
+        const tt = tx.get(sib.origen.post), n = this.#indice(tt, sib.textoOriginal); if (n < 0) return false;
+        const c = this.#contenido(tt, n), at = c.search(new RegExp(`\\b${escRe(sib.tipo)}\\b`, 'i')); if (at < 0) return false;
+        const sep = (sib.textoOriginal.match(/\s(—|–|>|-)\s/) ?? [, '—'])[1];
+        const linea = nombreMarcado(c, at, [t.tipo, t.categoria, t.especifico].filter(Boolean).join(` ${sep} `) + ' ' + R + (t.identidad ? ` (${t.identidad})` : ''), t.nota);
+        return linea != null && this.#insertarTras(tx, sib.origen.post, n, linea);
+      });
     }
     return formas.concat(this.#formasNuevaEnSeccion(textos, 'o:bg', [t.tipo, t.categoria, t.especifico].filter(Boolean).join(' — ') + ' ' + R + (t.identidad ? ` (${t.identidad})` : '')));
   }
 
   // ---------- campos (adaptado del PAM antiguo) ----------
-  #campos(textos, orden, antes, despues, hechos, manual) {
+  #campos(textos, orden, antes, despues, hechos, manual, pend) {
+    // 2.7.0 · lo que no está escrito como en el modelo se intenta después en las cajas de la tablilla (`pend`)
+    const hayCajas = tipo => !!this.lector.cajas && orden.some(p => this.lector.cajas(textos.get(p) ?? '').some(c => c.tipo === tipo));
+    const poner = (k, sub, n) => r => { const o = JSON.parse(r[k]); o[sub] = n; return { ...r, [k]: JSON.stringify(o) }; };
+    const arteEsperado = (x, viejo) => r => ({ ...r, artes: [...(viejo ? quitar1(r.artes, norm(viejo.nombre) + '|' + viejo.nivel) : r.artes), ...(x ? [norm(x.nombre) + '|' + x.nivel] : [])].sort() });
     const S = this.sistema;
     const CLOSE = '(?:\\s*(?:\\[\\/(?:color|b|i|u|font|size)\\]|<\\/(?:span|b|strong|i|em|font)>))*';
     // el valor puede ir dentro de su propio formato: «→ Atletismo:[/color] [color=#316996]Novato (+1)[/color]» (ficha de Elena,
@@ -428,7 +473,7 @@ export class EditorFicha {
       if (a === b) continue;
       const re = new RegExp(`(▋\\s*(?:${lab})\\s*:${CLOSE}[ \\t]*)([^\\n<]*?)([ \\t]*)(?=\\n|<|\\[\\/spoiler\\]|$)`, 'i');
       if (rep(re, (m, pre, x, sp) => pre + (b || '-') + sp, nombre)) vistos.add(p);
-      else if (!/Avatar$/.test(lab)) manual.push(`${nombre}: no encontré dónde va en tu código (nuevo valor: ${b || '-'})`);
+      else if (!/Avatar$/.test(lab)) pend.push({ que: nombre, manual: `${nombre}: no encontré dónde va en tu código (nuevo valor: ${b || '-'})`, f: (t, c) => Cajas.campo(t, c, p, b || '-'), esperado: r => (p === 'nombre' ? { ...r, nombre: b } : r) });
     }
     for (const [p, lab] of [['desc.fisica', 'Descripción Física'], ['desc.psico', 'Descripción Psicológica'], ['desc.historia', 'Historia'], ['desc.familia', 'Familia']]) {
       const a = v(valor(antes, p)), b = v(valor(despues, p));
@@ -448,22 +493,29 @@ export class EditorFicha {
       if (num(antes.atributos[at]) === num(despues.atributos[at])) continue;
       const re = new RegExp(`(→\\s*${escRe(at)}\\s*:${CLOSE}[ \\t]*${OPEN})([+-]?\\d*)`, 'i');
       // con «+» como el PAM antiguo, salvo si la ficha lo escribía sin él
-      if (!rep(re, (m, pre, viejo) => pre + (/^\d/.test(viejo) ? '' : '+') + num(despues.atributos[at]), at)) manual.push(`Atributo ${at}: no lo encontré`);
+      if (!rep(re, (m, pre, viejo) => pre + (/^\d/.test(viejo) ? '' : '+') + num(despues.atributos[at]), at)) pend.push({ que: at, manual: `Atributo ${at}: no lo encontré`, f: (t, c) => Cajas.atributo(t, c, at, num(despues.atributos[at])), esperado: poner('atributos', at, num(despues.atributos[at])) });
     }
     const LV = '(?:Desentrenad[oa]|Novat[oa]|Competente|Expert[oa]|Maestr[oa]|Legendari[oa])\\s*\\(\\+\\d+\\)(?:\\s*\\/[^\\n]*)?';
     for (const h of S.listaHabilidades.filter(x => !x.multiple)) {
       if (num(antes.habilidades[h.nombre]) === num(despues.habilidades[h.nombre])) continue;
       const nombres = [h.enFicha, h.nombre].filter(Boolean).map(escRe).join('|');
       const re = new RegExp(`(→\\s*(?:${nombres})\\s*:${CLOSE}[ \\t]*${OPEN})(${LV})`, 'i');
-      if (!rep(re, (m, pre) => pre + SKILL_LV[num(despues.habilidades[h.nombre])], S.nombreHabilidad(h, 'ficha'))) manual.push(`Habilidad ${S.nombreHabilidad(h, 'ficha')}: no la encontré`);
+      if (!rep(re, (m, pre) => pre + SKILL_LV[num(despues.habilidades[h.nombre])], S.nombreHabilidad(h, 'ficha'))) pend.push({ que: S.nombreHabilidad(h, 'ficha'), manual: `Habilidad ${S.nombreHabilidad(h, 'ficha')}: no la encontré`, f: (t, c) => Cajas.habilidad(t, c, 'hab', [h.nombre, h.enFicha].filter(Boolean), num(despues.habilidades[h.nombre])), esperado: poner('habilidades', h.nombre, num(despues.habilidades[h.nombre])) });
     }
     for (const x of despues.artes) {
       const old = antes.artes.find(y => norm(y.nombre) === norm(x.nombre));
       if (old && num(old.nivel) === num(x.nivel)) continue;
       const re = new RegExp(`(→\\s*(?:Arte\\s*\\/\\s*Artesanía\\s*\\(\\s*)?${escRe(x.nombre)}\\s*\\)?\\s*:${CLOSE}[ \\t]*${OPEN})(${LV})`, 'i');
-      if (!rep(re, (m, pre) => pre + SKILL_LV[num(x.nivel)], `Arte/Artesanía (${x.nombre})`)) manual.push(`Arte/Artesanía ${x.nombre}: añádela a mano (${SKILL_LV[num(x.nivel)]})`);
+      if (!rep(re, (m, pre) => pre + SKILL_LV[num(x.nivel)], `Arte/Artesanía (${x.nombre})`)) pend.push({ que: `Arte/Artesanía (${x.nombre})`, manual: `Arte/Artesanía ${x.nombre}: añádela a mano (${SKILL_LV[num(x.nivel)]})`, f: (t, c) => (old ? Cajas.habilidad(t, c, 'arte', [x.nombre], num(x.nivel)) : Cajas.arteNuevo(t, c, x.nombre, num(x.nivel))), esperado: arteEsperado(x, old),
+        // en el modelo oficial: una línea más, copiada de la del último Arte
+        formas: old ? [] : antes.artes.flatMap(y => orden.map(post => tx => {
+          const L = (tx.get(post) ?? '').split('\n'), ra = new RegExp(`(→[^→\\n]*?)${escRe(y.nombre)}([^→\\n]*?:[^→\\n]*?)${LV}`, 'i');
+          const i = L.findIndex(l => ra.test(l)); if (i < 0) return false;
+          const m = /** @type {RegExpMatchArray} */ (L[i].match(ra)); if (/<\/?(?:div|details|summary)/i.test(m[0])) return false;
+          L.splice(i + (/<\/?(?:div|details|summary)/i.test(L[i]) ? 0 : 1), 0, m[1] + x.nombre + m[2] + SKILL_LV[num(x.nivel)]); tx.set(post, L.join('\n')); return true;
+        })).reverse() });
     }
-    for (const x of antes.artes) if (!despues.artes.some(y => norm(y.nombre) === norm(x.nombre))) manual.push(`Arte/Artesanía ${x.nombre}: la quitaste; bórrala a mano`);
+    for (const x of antes.artes) if (!despues.artes.some(y => norm(y.nombre) === norm(x.nombre))) pend.push({ que: `Quitada: Arte/Artesanía (${x.nombre})`, manual: `Arte/Artesanía ${x.nombre}: la quitaste; bórrala a mano`, f: (t, c) => Cajas.arteFuera(t, c, x.nombre), esperado: arteEsperado(null, x) });
     // combate y puntos: se recalculan si cambió algo de lo que los compone
     const op = { warlock: null, compendio: this.compendio };
     const cB = combate(antes, S, op), cC = combate(despues, S, op), pB = puntos(antes, { compendio: this.compendio }), pC = puntos(despues, { compendio: this.compendio });
@@ -481,10 +533,14 @@ export class EditorFicha {
         if (n) hechos.push(`Combate: ${l}`); else manual.push(`Combate ${l}: no lo encontré (${val.replace(/\[\/?b\]/g, '')})`);
       }
       textos.set(postC, code.slice(0, ci) + tail);
+    } else if (hayCajas('stat')) {
+      const K = { Iniciativa: 'ini', 'Ataque Físico': 'atkF', 'Lucha Física': 'luchaF', 'Ataque Mágico': 'atkM', 'Lucha Mágica': 'luchaM', Defensa: 'def', PAs: 'pa', 'Umbral de heridas': 'umbral', Heridas: 'heridas' };
+      for (const [l, val, cambio] of comb) if (cambio || forzar) pend.push({ que: `Combate: ${l}`, manual: `Combate ${l}: no lo encontré (${val.replace(/\[\/?b\]/g, '')})`, f: (t, c) => Cajas.total(t, c, l, cC[K[l]], cC.t[K[l]]), esperado: r => r });
+      for (const [l, a, b, txt] of [['Puntos de Pociones', pB.pp, pC.pp, pC.ppTxt], ['Puntos de Rituales', pB.pr, pC.pr, pC.prTxt]]) if (forzar || a !== b) pend.push({ que: l, manual: `${l}: ponlos a mano en ${b}`, f: (t, c) => Cajas.total(t, c, l, b, txt), esperado: r => r });
     } else if (comb.some(x => x[2]) || forzar) manual.push('Combate: no encontré el bloque «▋ Combate» para recalcularlo');
     if (forzar || pB.pp !== pC.pp || pB.ppTxt !== pC.ppTxt) rep(/(▋\s*Puntos de Pociones\s*:(?:\s*(?:\[\/color\]|<\/span>|<\/b>))*[ \t]*)([^\n<]*)/i, (m, pre) => pre + `${pC.ppTxt} = [b]${pC.pp}[/b]`, 'Puntos de Pociones');
     if (forzar || pB.pr !== pC.pr || pB.prTxt !== pC.prTxt) rep(/(▋\s*Puntos de Rituales\s*:(?:\s*(?:\[\/color\]|<\/span>|<\/b>))*[ \t]*)([^\n<]*)/i, (m, pre) => pre + `${pC.prTxt} = [b]${pC.pr}[/b]`, 'Puntos de Rituales');
-    if (num(antes.presentacion.pd) !== num(despues.presentacion.pd)) rep(/(▋\s*Puntos de Destino\s*:(?:\s*(?:\[\/color\]|<\/span>|<\/b>))*[ \t]*)(?:\[b\])?\d+(?:\[\/b\])?/i, (m, pre) => pre + `[b]${num(despues.presentacion.pd)}[/b]`, 'Puntos de Destino');
+    if (num(antes.presentacion.pd) !== num(despues.presentacion.pd) && !rep(/(▋\s*Puntos de Destino\s*:(?:\s*(?:\[\/color\]|<\/(?:span|b|font)>))*[ \t]*)(?:\[b\])?\d+(?:\[\/b\])?/i, (m, pre) => pre + `[b]${num(despues.presentacion.pd)}[/b]`, 'Puntos de Destino')) pend.push({ que: 'Puntos de Destino', manual: `Puntos de Destino: ponlos a mano en ${num(despues.presentacion.pd)}`, f: (t, c) => Cajas.campo(t, c, 'extra.pd', String(num(despues.presentacion.pd))), esperado: r => ({ ...r, pd: num(despues.presentacion.pd) }) });
   }
 }
 

@@ -8,8 +8,8 @@
 // páginas nuevas (lo ya contado se salta por el número de mensaje). El anterior está cerrado: se lee una sola vez.
 // 2.5.6 · Son más de cien páginas: el avance se guarda cada cuatro, así que si se cambia de página del foro o una
 // lectura falla, la vez siguiente sigue desde ahí (antes volvía a empezar, y podía no terminar nunca).
-import { leerPaginaTema } from '../lectores/LectorTema.js?v=2.5.7';
-import { contarVeteranias, cobrosDe, fechaDMA, resumenVeterania, cuentasVacias } from '../reglas/Veterania.js?v=2.5.7';
+import { leerPaginaTema } from '../lectores/LectorTema.js?v=2.7.0';
+import { contarVeteranias, cobrosDe, fechaDMA, resumenVeterania, cuentasVacias } from '../reglas/Veterania.js?v=2.7.0';
 
 const POR_PAGINA = 15;
 const DIA = 864e5;

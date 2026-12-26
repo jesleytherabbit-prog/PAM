@@ -6,10 +6,11 @@
 //     Compendio por id;
 //   · los trasfondos con el lector nuevo, teniendo en cuenta los encabezados (F02);
 //   · lo que parece un trasfondo pero no se entiende se guarda para revisar, no se pierde (regla 3).
-import { norm, num } from '../core/texto.js?v=2.5.7';
-import { Ficha, ParteFicha, EntradaDesconocida } from '../modelos/Ficha.js?v=2.5.7';
-import { Arcano } from '../modelos/Arcano.js?v=2.5.7';
-import { LectorTrasfondo } from './LectorTrasfondo.js?v=2.5.7';
+import { norm, num } from '../core/texto.js?v=2.7.0';
+import { Ficha, ParteFicha, EntradaDesconocida } from '../modelos/Ficha.js?v=2.7.0';
+import { Arcano } from '../modelos/Arcano.js?v=2.7.0';
+import { LectorTrasfondo } from './LectorTrasfondo.js?v=2.7.0';
+import { alModeloOficial, cajasDe } from './Tablilla.js?v=2.7.0';
 
 /** Texto de un mensaje sin HTML ni BBCode, una línea por línea de la ficha (como cleanForo). */
 export function limpiarForo(raw) {
@@ -17,7 +18,7 @@ export function limpiarForo(raw) {
   t = t.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
   // también al ABRIR una caja: el modelo extendido pega el título de la caja a la primera línea («{Datos Básicos»▋ Nombre…»)
   t = t.replace(/<(?:div|p|li|tr|h\d|center|dl|dt|dd|table|blockquote)\b[^>]*>/gi, '\n');
-  t = t.replace(/<summary[^>]*>/gi, '\n').replace(/<(br|\/div|\/p|\/li|\/summary|\/details|\/h\d|\/tr|\/label)\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+  t = t.replace(/<summary[^>]*>/gi, '\n').replace(/<(br\b[^>]*|\/div|\/p|\/li|\/summary|\/details|\/h\d|\/tr|\/label)\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
   t = t.replace(/\[img[^\]]*\][\s\S]*?\[\/img\]/gi, '');
   t = t.replace(/\[spoiler=\s*(?:▋\s*)?([^\]]*)\]/gi, '\n$1\n').replace(/\[\/spoiler\]/gi, '\n');
   t = t.replace(/\[\/?(?:color|b|i|u|s|url|center|left|right|justify|size|font|spoiler|hide|quote|code|strike|sub|sup|table|tr|td|list|\*|flash|youtube|scroll|updown|blur|fade|rand|roll)(?:=[^\]]*)?\]/gi, '');
@@ -34,13 +35,15 @@ const LBL = {
   'tipo de sangre': 'd.sangre', 'sangre': 'd.sangre', 'raza': 'd.raza', 'casa': 'd.casa', 'curso': 'd.curso', 'faccion': 'd.faccion', 'equipo de quidditch': 'd.quidditch',
   'descripcion fisica': 'desc.fisica', 'descripcion psicologica': 'desc.psico', 'punto fuerte': 'desc.fuerte', 'puntos fuertes': 'desc.fuerte', 'punto debil': 'desc.debil', 'puntos debiles': 'desc.debil',
   'gustos/aficiones': 'desc.gustos', 'gustos / aficiones': 'desc.gustos', 'gustos': 'desc.gustos', 'fobias/manias': 'desc.fobias', 'fobias / manias': 'desc.fobias', 'fobias': 'desc.fobias',
+  // 2.6.0: como los escriben las tablillas
+  'fisica': 'desc.fisica', 'psicologica': 'desc.psico', 'gustos y aficiones': 'desc.gustos', 'fobias y manias': 'desc.fobias', 'perdida de destino': 'extra.pdPerdida', 'acceso rapido': '_x',
   'historia': 'desc.historia', 'familia': 'desc.familia', 'mascota': 'desc.mascota', 'mascotas': 'desc.mascota',
   'atributos': '_attrs', 'habilidades': '_skills', 'combate': '_x', 'puntos de pociones': '_x', 'puntos de rituales': '_x',
   'puntos de destino': 'extra.pd', 'perdida de puntos de destino': 'extra.pdPerdida'
 };
 const SECT = {
-  'HECHIZOS': 'm:hechizo', 'POCIONES': 'm:pocion', 'RITUALES': 'm:ritual', 'OBJETOS/ARMAS': 'm:objeto', 'OBJETOS / ARMAS': 'm:objeto', 'OBJETOS': 'm:objeto', 'ARMAS': 'm:objeto', 'QUIDDITCH': 'm:quidditch',
-  'DOMESTICOS': 't:dom', 'DOMESTICAS': 't:dom', 'BASICOS': 't:bas', 'BASICAS': 't:bas', 'INTERMEDIOS': 't:int', 'INTERMEDIAS': 't:int', 'AVANZADOS': 't:ava', 'AVANZADAS': 't:ava', 'LEGENDARIOS': 't:leg', 'LEGENDARIAS': 't:leg', 'ESPECIALES': 't:',
+  'HECHIZOS': 'm:hechizo', 'POCIONES': 'm:pocion', 'RITUALES': 'm:ritual', 'OBJETOS/ARMAS': 'm:objeto', 'OBJETOS / ARMAS': 'm:objeto', 'OBJETOS Y ARMAS': 'm:objeto', 'OBJETOS': 'm:objeto', 'ARMAS': 'm:objeto', 'QUIDDITCH': 'm:quidditch',
+  'DOMESTICOS': 't:dom', 'DOMESTICAS': 't:dom', 'BASICOS': 't:bas', 'BASICAS': 't:bas', 'INTERMEDIOS': 't:int', 'INTERMEDIAS': 't:int', 'AVANZADOS': 't:ava', 'AVANZADAS': 't:ava', 'LEGENDARIOS': 't:leg', 'LEGENDARIAS': 't:leg', 'ESPECIALES': 't:', 'UNICOS': 't:', 'UNICAS': 't:',
   'IDIOMAS': 'o:idiomas', 'TRASFONDOS': 'o:bg', 'BIBLIOTECA': 'o:bg', 'INFORMANTES': 'o:bg', 'INFLUENCIA': 'o:bg', 'SEGUIDORES': 'o:bg', 'VENTAJAS': 'o:adv', 'ESPECIALIZACIONES': 'o:esp', 'ESPECIALIZACION': 'o:esp',
   'TALENTOS': 'o:tal', 'TITULOS ACADEMICOS': 'o:tit', 'TITULOS': 'o:tit', 'RAZA': 'o:raza', 'MAGIA': 'x', 'OTROS': 'x', 'DATOS': 'x', 'DESC.': 'x', 'DESCRIPCION': 'x', 'CARACT.': 'x', 'CARACTERISTICAS': 'x'
 };
@@ -59,12 +62,16 @@ export function seccion(ln) {
   const directo = SECT[up(ln)];
   if (directo !== undefined) return [directo];
   // «{Los Trasfondos»», «▋ HECHIZOS:», «HECHIZOS BÁSICOS | 28:»
-  const h = up(ln).replace(/^[^A-Z0-9]+/, '').replace(/[^A-Z0-9|()]+$/, '').replace(/\s*(?:\|\s*\d+|\(\d+\))\s*:?\s*$/, '').replace(/^(?:LOS|LAS|LA|EL)\s+/, '').trim();
+  const h = up(ln).replace(/^[^A-Z0-9]+/, '').replace(/[^A-Z0-9|()]+$/, '').replace(/\s*(?:\|\s*\d+|\(\s*(?:\d+|[IVXLC]+|∅)\s*\))\s*:?\s*$/, '').replace(/^(?:LOS|LAS|LA|EL)\s+/, '').trim();
   if (SECT[h] !== undefined) return [SECT[h]];
   const m = h.match(/^(HECHIZOS|POCIONES|RITUALES|OBJETOS\s*\/\s*ARMAS|OBJETOS)\s+(\S+)$/);
   if (m && SECT[m[1].replace(/\s+/g, '')] !== undefined && String(SECT[m[2]] ?? '').startsWith('t:')) return [SECT[m[1].replace(/\s+/g, '')], SECT[m[2]]];
   return null;
 }
+/** 2.6.0 · Otras viñetas («★ Vigor», «⛧ Accio», «† Raza», «► Carisma») valen como «✦». */
+const conVineta = l => l.replace(/^(?:(?![▋■▌█●•→✦✧○▪◆❖♦])[\p{So}\p{Sm}†‡※§\u2E00-\u2E5F]\uFE0F?\s*)+(?=[\p{L}¿¡"«(])/u, '✦ ');
+const NIVEL_ROM = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 };
+
 const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** @typedef {{ post: number|null, bbcode: string }} ParteEntrada */
@@ -78,7 +85,13 @@ export class LectorFicha {
     this.sistema = sistema;
     this.compendio = compendio;
     this.trasfondos = new LectorTrasfondo(sistema);
+    this.#modelo = { limpiar: limpiarForo, norm, seccion, etiquetas: LBL, atributos: sistema.atributos,
+      habilidades: sistema.listaHabilidades.filter(h => !h.multiple).flatMap(h => [h.nombre, h.enFicha]).filter(Boolean) };
   }
+  #modelo;
+
+  /** 2.7.0 · Las cajas de una tablilla y dónde están en su código (js/bbcode/EditorCajas.js las cambia). @param {string} bbcode */
+  cajas(bbcode) { return cajasDe(bbcode, this.#modelo).cajas; }
 
   /**
    * @param {string | ParteEntrada[]} entrada un código, o las partes de la ficha en orden
@@ -88,11 +101,12 @@ export class LectorFicha {
   leer(entrada, { tema = null } = {}) {
     const partes = typeof entrada === 'string' ? [{ post: null, bbcode: entrada }] : entrada;
     const S = this.sistema;
+    const modelo = this.#modelo; // 2.6.0: una tablilla propia se pasa antes al modelo oficial (js/lectores/Tablilla.js)
     // Líneas de todas las partes, cada una con el mensaje del que sale
     const lines = [], postDe = [];
     partes.forEach((p, i) => {
       if (i) { lines.push(''); postDe.push(p.post); }
-      for (const l of limpiarForo(p.bbcode).split('\n')) { lines.push(l); postDe.push(p.post); }
+      for (const l of limpiarForo(alModeloOficial(p.bbcode, modelo)).split('\n').map(conVineta)) { lines.push(l); postDe.push(p.post); }
     });
     const T = lines.join('\n');
     const origen = i => ({ tema, post: postDe[i] ?? null });
@@ -109,7 +123,7 @@ export class LectorFicha {
     // 1. campos con etiqueta
     let cur = null, buf = []; const got = {};
     const flush = () => { if (cur && !(cur in got)) { const v = buf.join('\n').replace(/\n{3,}/g, '\n\n').trim(); if (v) got[cur] = v; } cur = null; buf = []; };
-    const labelRe = /^(?:[▋■▌█●•→\-]\s*)?([A-Za-zÁÉÍÓÚÜáéíóúüÑñ\/ ]{2,40}?)\s*:\s*(.*)$/;
+    const labelRe = /^(?:[▋■▌█●•→✦✧\-]\s*)?([A-Za-zÁÉÍÓÚÜáéíóúüÑñ\/ ]{2,40}?)\s*:\s*(.*)$/;
     for (const ln of lines) {
       if (seccion(ln)) { flush(); continue; }
       const m = ln.match(labelRe), key = m && LBL[norm(m[1]).replace(/\s+/g, ' ').trim()];
@@ -131,28 +145,29 @@ export class LectorFicha {
 
     // 2. atributos
     let aStart = T.search(/Atributos\s*:/i); if (aStart < 0) aStart = T.search(/(?:^|\n)\W*Atributos\b/i); if (aStart < 0) aStart = T.search(/Atributos/i);
-    let sStart = T.search(/Habilidades\s*:/i); if (sStart < 0) sStart = T.search(/\bHabilidades\b/i);
+    let sStart = T.search(/Habilidades\s*:/i); if (sStart < 0) sStart = T.search(/(?:^|\n)\W*Habilidades\W*(?:\n|$)/i); if (sStart < 0) sStart = T.search(/\bHabilidades\b/i);
     const aSeg = aStart >= 0 ? T.slice(aStart, sStart > aStart ? sStart : aStart + 600) : '';
-    for (const a of S.atributos) { const m = aSeg.match(new RegExp(a + '\\s*:\\s*\\+?\\s*(\\d+)', 'i')); if (m) f.atributos[a] = num(m[1]); }
+    for (const a of S.atributos) { const m = aSeg.match(new RegExp(a + '\\s*(?:\\((?:T|Talentos[oa])\\))?\\s*:\\s*(?:→\\s*)?(?:\\((?:T|Talentos[oa])\\)\\s*)?\\+?\\s*(\\d+|(?:VIII|VII|VI|IV|V|III|II|I)\\b)', 'i')); if (m) f.atributos[a] = NIVEL_ROM[m[1].toUpperCase()] ?? num(m[1]); }
 
     // 3. habilidades (cualquier nombre: oficial o de ficha)
     const sSeg = sStart >= 0 ? T.slice(sStart) : T;
-    const lvRe = '(Desentrenado|Novato|Competente|Experto|Maestro|Legendario)';
+    const lvRe = '(Desentrenad[oa]|Novat[oa]|Competente|Expert[oa]|Maestr[oa]|Legendari[oa])';
+    const nivelHab = t => NIVELES_HAB[norm(t).replace(/a$/, 'o')];
     for (const h of S.listaHabilidades.filter(x => !x.multiple)) {
       for (const nombre of [h.enFicha, h.nombre].filter(Boolean)) {
-        const m = sSeg.match(new RegExp('(?:^|\\n|→)\\s*' + esc(nombre) + '\\s*:\\s*' + lvRe, 'i'));
-        if (m) { f.habilidades[h.nombre] = NIVELES_HAB[norm(m[1])]; break; }
+        const m = sSeg.match(new RegExp('(?:^|\\n|→|✦|✧|●|•)\\s*' + esc(nombre) + '\\s*:\\s*(?:→\\s*)?' + lvRe, 'i'));
+        if (m) { f.habilidades[h.nombre] = nivelHab(m[1]); break; }
       }
     }
     // artes / artesanías
     const reP = new RegExp('(?:Arte\\s*\\/\\s*Artesan[ií]a|Artesan[ií]a|Arte)\\s*\\(([^)]*)\\)\\s*:\\s*' + lvRe, 'gi'); let am;
-    while ((am = reP.exec(sSeg))) { const n = am[1].trim(); if (n && !/^_+$/.test(n)) f.artes.push({ nombre: n, nivel: NIVELES_HAB[norm(am[2])] }); }
+    while ((am = reP.exec(sSeg))) { const n = am[1].trim(); if (n && !/^_+$/.test(n)) f.artes.push({ nombre: n, nivel: nivelHab(am[2]) }); }
     const ai = sSeg.search(/Arte\s*\/\s*Artesan[ií]a\s*:\s*\n/i);
     if (ai >= 0) {
       const nombresHab = S.listaHabilidades.flatMap(h => [h.nombre, h.enFicha]).filter(Boolean).map(norm);
       for (const l of sSeg.slice(ai).split('\n').slice(1)) {
         const m = l.match(new RegExp('^→?\\s*([^:→]{2,40})\\s*:\\s*' + lvRe, 'i')); if (!m) break;
-        const n = m[1].trim(); if (nombresHab.includes(norm(n))) break; f.artes.push({ nombre: n, nivel: NIVELES_HAB[norm(m[2])] });
+        const n = m[1].trim(); if (nombresHab.includes(norm(n))) break; f.artes.push({ nombre: n, nivel: nivelHab(m[2]) });
       }
     }
 

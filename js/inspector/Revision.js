@@ -8,9 +8,9 @@
 //   · F05: las partes de la ficha con la regla del lector compartido (js/lectores/PartesFicha.js);
 //   · F06: «Puntos de Destino: 13» se lee 13 (antes, 1);
 //   · leerSaldos es el de Mi PJ (js/lectores/LectorBoveda.js), que era una copia (F17).
-import { leerSaldos } from '../lectores/LectorBoveda.js?v=2.5.7';
-import { partesVigentes } from '../lectores/PartesFicha.js?v=2.5.7';
-import { autorDeMensaje } from '../lectores/LectorTema.js?v=2.5.7';
+import { leerSaldos } from '../lectores/LectorBoveda.js?v=2.7.0';
+import { partesVigentes } from '../lectores/PartesFicha.js?v=2.7.0';
+import { autorDeMensaje } from '../lectores/LectorTema.js?v=2.7.0';
 
 /**
  * @param {{ leer: (ruta: string) => Promise<Document> }} dep
